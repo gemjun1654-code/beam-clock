@@ -1,0 +1,11 @@
+{
+  "active": false,
+  "state": "idle",
+  "badge": "READY",
+  "title": "Pickle Live Monitor",
+  "step": "작업 대기 중",
+  "detail": "",
+  "percent": 0,
+  "eta": "",
+  "updated": ""
+}

@@ -353,6 +353,96 @@
     background: var(--accent-soft);
     border-color: var(--accent);
   }
+
+  /* Live Pickle HUD overlay (matches PC PickleHUD.ps1) */
+  .hud-toast {
+    position: fixed;
+    top: clamp(24px, 3.8vw, 54px);
+    right: clamp(24px, 3.8vw, 54px);
+    width: clamp(280px, 28vw, 420px);
+    padding: 18px 22px;
+    border-radius: 18px;
+    background: rgba(14, 18, 30, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+    z-index: 40;
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+    pointer-events: none;
+    transition: opacity 0.45s ease, transform 0.45s cubic-bezier(.22,1,.36,1);
+  }
+  .hud-toast.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  .hud-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: #8fa1c0;
+    font-weight: 600;
+  }
+  .hud-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f4b860;
+    box-shadow: 0 0 10px #f4b860;
+  }
+  .hud-title {
+    font-size: clamp(16px, 1.35vw, 20px);
+    font-weight: 600;
+    color: #f4f6fb;
+    margin-bottom: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-step {
+    font-size: clamp(12px, 1.0vw, 14px);
+    color: #a9b6ce;
+    margin-bottom: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    margin-bottom: 6px;
+    color: #c7d2e8;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-pct {
+    color: #f4b860;
+    font-weight: 700;
+  }
+  .hud-bar-bg {
+    height: 7px;
+    border-radius: 4px;
+    background: #243047;
+    overflow: hidden;
+  }
+  .hud-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 4px;
+    background: #f4b860;
+    transition: width 0.55s ease, background 0.35s ease;
+  }
+  .hud-foot {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    font-size: 11px;
+    color: #7f90af;
+  }
 </style>
 </head>
 <body data-theme="rain">
@@ -400,6 +490,24 @@
       </div>
     </div>
   </main>
+
+  <aside class="hud-toast" id="hudToast">
+    <div class="hud-head">
+      <span class="hud-dot" id="hudDot"></span>
+      <span id="hudBadge">PICKLE LIVE</span>
+    </div>
+    <div class="hud-title" id="hudTitle">작업 대기 중</div>
+    <div class="hud-step" id="hudStep"></div>
+    <div class="hud-meta">
+      <span id="hudDetail"></span>
+      <span class="hud-pct" id="hudPct">0%</span>
+    </div>
+    <div class="hud-bar-bg"><div class="hud-bar-fill" id="hudFill"></div></div>
+    <div class="hud-foot">
+      <span id="hudEta"></span>
+      <span id="hudTime"></span>
+    </div>
+  </aside>
 
   <nav class="controls" id="controls">
     <button id="btnTheme">테마 (◀▶)</button>
@@ -676,6 +784,47 @@
     }
     requestAnimationFrame(draw);
   }
+
+
+  // Live Pickle HUD polling (status.json in same GitHub Pages repo)
+  const hudToast  = document.getElementById('hudToast');
+  const hudDot    = document.getElementById('hudDot');
+  const hudBadge  = document.getElementById('hudBadge');
+  const hudTitle  = document.getElementById('hudTitle');
+  const hudStep   = document.getElementById('hudStep');
+  const hudDetail = document.getElementById('hudDetail');
+  const hudPct    = document.getElementById('hudPct');
+  const hudFill   = document.getElementById('hudFill');
+  const hudEta    = document.getElementById('hudEta');
+  const hudTime   = document.getElementById('hudTime');
+
+  async function pollHud() {
+    try {
+      const res = await fetch('./status.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const s = await res.json();
+      const show = !!s.active && s.state !== 'idle';
+      hudToast.classList.toggle('visible', show);
+      if (!show) return;
+
+      const col = s.state === 'done' ? '#4ade80' : (s.state === 'error' ? '#f87171' : '#f4b860');
+      const pct = Math.max(0, Math.min(100, Number(s.percent) || 0));
+      hudDot.style.background = col;
+      hudDot.style.boxShadow = '0 0 10px ' + col;
+      hudFill.style.background = col;
+      hudFill.style.width = pct + '%';
+      hudPct.style.color = col;
+      hudPct.textContent = Math.round(pct) + '%';
+      hudBadge.textContent = (s.badge || 'PICKLE LIVE').toUpperCase();
+      hudTitle.textContent = s.title || '';
+      hudStep.textContent = s.step || '';
+      hudDetail.textContent = s.detail || '';
+      hudEta.textContent = s.eta ? ('남은 시간: ' + s.eta) : '';
+      hudTime.textContent = s.updated || '';
+    } catch (e) {}
+  }
+  pollHud();
+  setInterval(pollHud, 8000);
 
   window.addEventListener('resize', resize);
   applyTheme();
