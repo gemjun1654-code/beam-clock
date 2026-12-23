@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ambient Projector Clock</title>
+<style>
+  :root {
+    --bg-a: #060911;
+    --bg-b: #0b1324;
+    --accent: #f4b860;
+    --accent-soft: rgba(244, 184, 96, 0.16);
+    --text: rgba(246, 248, 252, 0.94);
+    --muted: rgba(205, 214, 232, 0.62);
+    --dim-text: rgba(185, 198, 224, 0.42);
+    --card-bg: rgba(10, 15, 28, 0.38);
+    --card-border: rgba(255, 255, 255, 0.08);
+  }
+
+  body[data-theme="aurora"] {
+    --bg-a: #04090e;
+    --bg-b: #081c22;
+    --accent: #5eead4;
+    --accent-soft: rgba(94, 234, 212, 0.14);
+    --card-bg: rgba(6, 18, 24, 0.36);
+  }
+
+  body[data-theme="quiet"] {
+    --bg-a: #020203;
+    --bg-b: #070709;
+    --accent: #e5b887;
+    --accent-soft: rgba(229, 184, 135, 0.09);
+    --text: rgba(235, 230, 222, 0.84);
+    --muted: rgba(180, 174, 165, 0.50);
+    --dim-text: rgba(150, 144, 136, 0.32);
+    --card-bg: rgba(12, 12, 14, 0.32);
+    --card-border: rgba(255, 255, 255, 0.05);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-a);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans JP", "Malgun Gothic", sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Background gradient layers */
+  .bg {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at 22% 18%, var(--accent-soft), transparent 46%),
+                radial-gradient(circle at 78% 82%, rgba(99, 102, 241, 0.14), transparent 52%),
+                linear-gradient(160deg, var(--bg-a) 0%, var(--bg-b) 100%);
+    transition: background 1.2s ease;
+    z-index: 0;
+  }
+
+  body[data-theme="quiet"] .bg {
+    background: radial-gradient(circle at 50% 45%, rgba(229, 184, 135, 0.045), transparent 55%),
+                linear-gradient(180deg, #020203 0%, #050507 100%);
+  }
+
+  /* Aurora soft ribbons */
+  .aurora {
+    position: fixed;
+    inset: -20%;
+    opacity: 0;
+    transition: opacity 1.4s ease;
+    pointer-events: none;
+    z-index: 1;
+    filter: blur(70px);
+  }
+  body[data-theme="aurora"] .aurora { opacity: 0.72; }
+  .aurora::before, .aurora::after {
+    content: "";
+    position: absolute;
+    width: 75%;
+    height: 45%;
+    border-radius: 50%;
+    animation: driftA 22s ease-in-out infinite alternate;
+  }
+  .aurora::before {
+    top: 12%;
+    left: 6%;
+    background: radial-gradient(ellipse at center, rgba(45, 212, 191, 0.34), rgba(14, 165, 233, 0.16) 55%, transparent 75%);
+  }
+  .aurora::after {
+    bottom: 14%;
+    right: 8%;
+    background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.30), rgba(16, 185, 129, 0.14) 55%, transparent 75%);
+    animation-name: driftB;
+    animation-duration: 28s;
+  }
+  @keyframes driftA {
+    0% { transform: translate(-6%, -4%) rotate(-8deg) scale(1); }
+    100% { transform: translate(8%, 6%) rotate(6deg) scale(1.12); }
+  }
+  @keyframes driftB {
+    0% { transform: translate(6%, 4%) rotate(10deg) scale(1.05); }
+    100% { transform: translate(-8%, -6%) rotate(-6deg) scale(0.96); }
+  }
+
+  canvas#fx {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  /* Brightness dim overlay for bedroom projector */
+  .dim-layer {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+    z-index: 20;
+  }
+
+  /* Main stage */
+  .stage {
+    position: relative;
+    z-index: 5;
+    width: 100%;
+    height: 100%;
+    padding: clamp(28px, 4.8vw, 72px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 8s ease-in-out;
+  }
+
+  /* Top subtle bar */
+  .top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: clamp(13px, 1.15vw, 18px);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--dim-text);
+  }
+  .top-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent);
+    opacity: 0.85;
+  }
+
+  /* Center clock */
+  .center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    transform: translateY(-2%);
+  }
+  .date-line {
+    font-size: clamp(18px, 1.9vw, 30px);
+    font-weight: 300;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    margin-bottom: clamp(6px, 0.8vw, 16px);
+  }
+  .clock-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+    line-height: 0.94;
+  }
+  .time-hm {
+    font-size: clamp(92px, 15.5vw, 250px);
+    font-weight: 200;
+    letter-spacing: -0.03em;
+    color: var(--text);
+    text-shadow: 0 10px 42px rgba(0, 0, 0, 0.45);
+  }
+  .time-sec {
+    font-size: clamp(28px, 3.6vw, 60px);
+    font-weight: 300;
+    color: var(--accent);
+    margin-left: clamp(8px, 1.1vw, 20px);
+    opacity: 0.82;
+    min-width: 1.4em;
+    text-align: left;
+  }
+  .mood-line {
+    margin-top: clamp(14px, 1.8vw, 28px);
+    font-size: clamp(13px, 1.1vw, 18px);
+    letter-spacing: 0.24em;
+    color: var(--dim-text);
+    text-transform: uppercase;
+  }
+
+  /* Bottom cards */
+  .bottom-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+  }
+
+  .glass-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-radius: 20px;
+    padding: clamp(16px, 1.7vw, 26px) clamp(20px, 2.2vw, 32px);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  }
+
+  /* Weather */
+  .weather-card {
+    min-width: clamp(220px, 22vw, 320px);
+  }
+  .w-head {
+    font-size: clamp(12px, 0.95vw, 15px);
+    color: var(--dim-text);
+    letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+  .w-main {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+  .w-temp {
+    font-size: clamp(32px, 3.3vw, 52px);
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .w-desc {
+    font-size: clamp(14px, 1.15vw, 19px);
+    color: var(--muted);
+  }
+  .w-sub {
+    margin-top: 6px;
+    font-size: clamp(12px, 0.95vw, 15px);
+    color: var(--dim-text);
+  }
+
+  /* Japanese N3 card */
+  .jp-card {
+    max-width: clamp(340px, 42vw, 580px);
+    text-align: right;
+    transition: opacity 0.6s ease, transform 0.6s ease;
+    cursor: pointer;
+  }
+  .jp-card.hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(10px);
+  }
+  .jp-card.fade {
+    opacity: 0.12;
+    transform: translateY(4px);
+  }
+  .jp-tag {
+    font-size: clamp(11px, 0.9vw, 14px);
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    opacity: 0.85;
+    margin-bottom: 6px;
+  }
+  .jp-word-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .jp-word {
+    font-size: clamp(28px, 3vw, 46px);
+    font-weight: 500;
+    color: var(--text);
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  }
+  .jp-reading {
+    font-size: clamp(15px, 1.3vw, 22px);
+    color: var(--muted);
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  }
+  .jp-meaning {
+    margin-top: 4px;
+    font-size: clamp(15px, 1.35vw, 22px);
+    font-weight: 400;
+    color: var(--text);
+    opacity: 0.9;
+  }
+  .jp-example {
+    margin-top: 8px;
+    font-size: clamp(12px, 1.0vw, 16px);
+    color: var(--dim-text);
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  }
+
+  /* Auto-hiding remote-friendly controls */
+  .controls {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: rgba(10, 12, 18, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+  }
+  .controls.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .controls button {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.9);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .controls button:hover,
+  .controls button:focus {
+    outline: none;
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+</style>
+</head>
+<body data-theme="rain">
+  <div class="bg"></div>
+  <div class="aurora"></div>
+  <canvas id="fx"></canvas>
+  <div class="dim-layer" id="dimLayer"></div>
+
+  <main class="stage" id="stage">
+    <div class="top-row">
+      <div class="top-badge">
+        <span class="dot"></span>
+        <span id="themeLabel">RAINY NIGHT</span>
+      </div>
+      <div id="greeting">GOOD EVENING</div>
+    </div>
+
+    <section class="center">
+      <div class="date-line" id="dateLine">2026년 12월 23일 수요일</div>
+      <div class="clock-row">
+        <div class="time-hm" id="timeHM">22:24</div>
+        <div class="time-sec" id="timeSec">00</div>
+      </div>
+      <div class="mood-line" id="moodLine">BYEOLLAE · AMBIENT SCREEN</div>
+    </section>
+
+    <div class="bottom-row">
+      <div class="glass-card weather-card" id="weatherCard">
+        <div class="w-head">남양주 별내</div>
+        <div class="w-main">
+          <div class="w-temp" id="wTemp">--°</div>
+          <div class="w-desc" id="wDesc">불러오는 중</div>
+        </div>
+        <div class="w-sub" id="wSub">체감 --° · 습도 --%</div>
+      </div>
+
+      <div class="glass-card jp-card" id="jpCard" title="클릭하거나 ▲▼ 키로 다음 단어">
+        <div class="jp-tag" id="jpTag">JLPT N3 · ANKI REVIEW</div>
+        <div class="jp-word-line">
+          <span class="jp-reading" id="jpReading">こきゅう</span>
+          <span class="jp-word" id="jpWord">呼吸</span>
+        </div>
+        <div class="jp-meaning" id="jpMeaning">호흡</div>
+        <div class="jp-example" id="jpExample">ゆっくり深く呼吸する。</div>
+      </div>
+    </div>
+  </main>
+
+  <nav class="controls" id="controls">
+    <button id="btnTheme">테마 (◀▶)</button>
+    <button id="btnWord">다음 단어 (▲▼)</button>
+    <button id="btnToggleJP">N3 카드 숨기기</button>
+    <button id="btnDim">밝기 100%</button>
+    <button id="btnFull">전체화면</button>
+  </nav>
+
+<script>
+(() => {
+  const WORDS = [{"w": "移す", "r": "うつす", "m": "옮기다, 이동시키다", "ex": "荷物を別の部屋に移す。"}, {"w": "帯", "r": "おび", "m": "허리띠, 띠", "ex": "着物の帯を結ぶ。"}, {"w": "完全だ", "r": "かんぜんだ", "m": "완전하다, 완벽하다", "ex": "この計画は完全だ。"}, {"w": "苦しい", "r": "くるしい", "m": "힘들다, 괴롭다", "ex": "息が苦しいので少し休む。"}, {"w": "呼吸", "r": "こきゅう", "m": "호흡", "ex": "ゆっくり深く呼吸する。"}, {"w": "困る", "r": "こまる", "m": "곤란하다", "ex": "道に迷って本当に困った。"}, {"w": "地面", "r": "じめん", "m": "지면, 땅", "ex": "雨で地面がぬれている。"}, {"w": "終点", "r": "しゅうてん", "m": "종점", "ex": "この電車は終点まで行く。"}, {"w": "身長", "r": "しんちょう", "m": "신장, 키", "ex": "毎年身長を測っている。"}, {"w": "西洋", "r": "せいよう", "m": "서양", "ex": "西洋の文化に興味がある。"}, {"w": "他人", "r": "たにん", "m": "타인, 남", "ex": "他人の意見も尊重する。"}, {"w": "泣く", "r": "なく", "m": "울다", "ex": "感動して泣いた。"}, {"w": "涙", "r": "なみだ", "m": "눈물", "ex": "目から涙がこぼれた。"}, {"w": "腹痛", "r": "ふくつう", "m": "복통", "ex": "腹痛で病院に行った。"}, {"w": "薬局", "r": "やっきょく", "m": "약국", "ex": "薬局で薬を買った。"}, {"w": "郵便", "r": "ゆうびん", "m": "우편", "ex": "郵便で手紙を送る。"}, {"w": "返す", "r": "かえす", "m": "돌려주다, 반환하다", "ex": "友達に本を返す。"}, {"w": "家具", "r": "かぐ", "m": "가구", "ex": "新しい家具を買った。"}, {"w": "加熱", "r": "かねつ", "m": "가열", "ex": "料理を加熱する。"}, {"w": "感情的", "r": "かんじょうてき", "m": "감정적", "ex": "感情的にならずに話す。"}, {"w": "基本", "r": "きほん", "m": "기본", "ex": "何事も基本が大切だ。"}, {"w": "配る", "r": "くばる", "m": "나누어 주다, 배포하다", "ex": "先生がプリントを配る。"}, {"w": "最初", "r": "さいしょ", "m": "최초, 처음", "ex": "最初からもう一度やる。"}, {"w": "主要だ", "r": "しゅようだ", "m": "주요하다", "ex": "この地域では農業が主要な産業だ。"}, {"w": "石油", "r": "せきゆ", "m": "석유", "ex": "石油の価格が上昇した。"}, {"w": "適当だ", "r": "てきとうだ", "m": "적당하다, 적절하다", "ex": "この方法が一番適当だ。"}, {"w": "残す", "r": "のこす", "m": "남기다", "ex": "ご飯を少し残した。"}, {"w": "深い", "r": "ふかい", "m": "깊다", "ex": "この川はとても深い。"}, {"w": "父母", "r": "ふぼ", "m": "부모", "ex": "父母に感謝の気持ちを伝える。"}, {"w": "包丁", "r": "ほうちょう", "m": "부엌칼", "ex": "包丁で野菜を切る。"}, {"w": "横", "r": "よこ", "m": "옆, 가로", "ex": "机の横にかばんを置く。"}, {"w": "割る", "r": "わる", "m": "깨뜨리다, 나누다", "ex": "コップを割ってしまった。"}, {"w": "疑う", "r": "うたがう", "m": "의심하다", "ex": "彼の言葉を疑う。"}, {"w": "裏", "r": "うら", "m": "뒤, 뒷면", "ex": "紙の裏に名前を書く。"}, {"w": "月末", "r": "げつまつ", "m": "월말", "ex": "月末までに提出する。"}, {"w": "高価", "r": "こうか", "m": "고가, 값비싸다", "ex": "これは高価な時計だ。"}, {"w": "小型", "r": "こがた", "m": "소형", "ex": "小型の車を運転する。"}, {"w": "断る", "r": "ことわる", "m": "거절하다", "ex": "相手の誘いを丁寧に断る。"}, {"w": "産業", "r": "さんぎょう", "m": "산업", "ex": "日本の産業について勉強する。"}, {"w": "選手", "r": "せんしゅ", "m": "선수", "ex": "有名な選手を応援する。"}, {"w": "退院", "r": "たいいん", "m": "퇴원", "ex": "来週退院する予定だ。"}, {"w": "朝刊", "r": "ちょうかん", "m": "조간, 아침 신문", "ex": "毎朝朝刊を読む。"}, {"w": "広場", "r": "ひろば", "m": "광장", "ex": "広場に多くの人が集まる。"}, {"w": "夫婦", "r": "ふうふ", "m": "부부", "ex": "仲の良い夫婦に見える。"}, {"w": "復習", "r": "ふくしゅう", "m": "복습", "ex": "授業の後に復習する。"}, {"w": "細い", "r": "ほそい", "m": "가늘다, 좁다", "ex": "この道はとても細い。"}, {"w": "汚す", "r": "よごす", "m": "더럽히다", "ex": "服を汚さないように気をつける。"}, {"w": "留守", "r": "るす", "m": "집을 비움, 부재중", "ex": "旅行中は家を留守にする。"}, {"w": "横断", "r": "おうだん", "m": "횡단", "ex": "道路を安全に横断する。"}, {"w": "角", "r": "かど", "m": "모퉁이, 모서리", "ex": "角を右に曲がる。"}, {"w": "比べる", "r": "くらべる", "m": "비교하다", "ex": "二つの商品を比べる。"}, {"w": "計算", "r": "けいさん", "m": "계산", "ex": "電卓で計算する。"}, {"w": "血圧", "r": "けつあつ", "m": "혈압", "ex": "毎朝血圧を測る。"}, {"w": "件", "r": "けん", "m": "건, 일, 사건", "ex": "その件について話し合う。"}, {"w": "現在", "r": "げんざい", "m": "현재", "ex": "現在の状況を確認する。"}, {"w": "情報", "r": "じょうほう", "m": "정보", "ex": "インターネットで情報を集める。"}, {"w": "包む", "r": "つつむ", "m": "싸다, 포장하다", "ex": "プレゼントをきれいに包む。"}, {"w": "複数", "r": "ふくすう", "m": "복수, 여러 개", "ex": "複数の意見を聞いて決める。"}, {"w": "丸い", "r": "まるい", "m": "둥글다", "ex": "丸いテーブルを買った。"}, {"w": "難しい", "r": "むずかしい", "m": "어렵다", "ex": "この問題はとても難しい。"}, {"w": "夕日", "r": "ゆうひ", "m": "석양, 지는 해", "ex": "海に沈む夕日が美しい。"}, {"w": "有名だ", "r": "ゆうめいだ", "m": "유명하다", "ex": "この店はラーメンで有名だ。"}, {"w": "容器", "r": "ようき", "m": "용기, 그릇", "ex": "水を容器に入れる。"}, {"w": "過去", "r": "かこ", "m": "과거", "ex": "過去の経験を生かす。"}, {"w": "悲しい", "r": "かなしい", "m": "슬프다", "ex": "悲しいニュースを聞いた。"}, {"w": "恋しい", "r": "こいしい", "m": "그립다", "ex": "故郷の家族が恋しい。"}, {"w": "自然", "r": "しぜん", "m": "자연", "ex": "豊かな自然を守る。"}, {"w": "増減", "r": "ぞうげん", "m": "증감", "ex": "体重の増減を記録する。"}, {"w": "駐車", "r": "ちゅうしゃ", "m": "주차", "ex": "ここに車を駐車する。"}, {"w": "通知", "r": "つうち", "m": "통지, 알림", "ex": "合格の通知が届いた。"}, {"w": "動作", "r": "どうさ", "m": "동작", "ex": "機械の動作を確認する。"}, {"w": "努力", "r": "どりょく", "m": "노력", "ex": "毎日努力を続ける。"}, {"w": "逃げる", "r": "にげる", "m": "도망치다, 달아나다", "ex": "犯人がその場から逃げた。"}, {"w": "残り", "r": "のこり", "m": "나머지", "ex": "残りの時間を大切にする。"}, {"w": "生える", "r": "はえる", "m": "나다, 자라다", "ex": "庭に草が生える。"}, {"w": "秒", "r": "びょう", "m": "초", "ex": "あと十秒待ってください。"}, {"w": "郵送", "r": "ゆうそう", "m": "우송", "ex": "書類を郵送する。"}, {"w": "預ける", "r": "あずける", "m": "맡기다", "ex": "荷物をホテルに預ける。"}, {"w": "岩", "r": "いわ", "m": "바위", "ex": "大きな岩がある。"}, {"w": "交流", "r": "こうりゅう", "m": "교류", "ex": "外国の人と交流する。"}, {"w": "種類", "r": "しゅるい", "m": "종류", "ex": "この店には多くの種類がある。"}, {"w": "調査", "r": "ちょうさ", "m": "조사", "ex": "原因を調査する。"}, {"w": "普通", "r": "ふつう", "m": "보통, 대개", "ex": "これは普通の値段です。"}, {"w": "印象", "r": "いんしょう", "m": "인상", "ex": "彼の第一印象はとても良かった。"}, {"w": "遅い", "r": "おそい", "m": "느리다, 늦다", "ex": "返事が遅い。"}, {"w": "各駅", "r": "かくえき", "m": "각 역", "ex": "この電車は各駅に止まる。"}, {"w": "勝つ", "r": "かつ", "m": "이기다", "ex": "試合に勝った。"}, {"w": "腰", "r": "こし", "m": "허리", "ex": "腰が痛い。"}, {"w": "上品だ", "r": "じょうひんだ", "m": "고상하다, 품위 있다", "ex": "彼女はとても上品だ。"}, {"w": "線", "r": "せん", "m": "선", "ex": "紙に線を引く。"}, {"w": "助ける", "r": "たすける", "m": "돕다, 살리다", "ex": "友達を助ける。"}, {"w": "昼食", "r": "ちゅうしょく", "m": "점심 식사", "ex": "昼食を食べる。"}, {"w": "方角", "r": "ほうがく", "m": "방향, 방위", "ex": "太陽を見て方角を確認した。"}, {"w": "未来", "r": "みらい", "m": "미래", "ex": "未来について考える。"}, {"w": "予約", "r": "よやく", "m": "예약", "ex": "ホテルを予約する。"}, {"w": "若い", "r": "わかい", "m": "젊다", "ex": "彼はまだ若い。"}, {"w": "遊ぶ", "r": "あそぶ", "m": "놀다", "ex": "友達と公園で遊ぶ。"}, {"w": "改札", "r": "かいさつ", "m": "개찰구", "ex": "改札の前で待つ。"}, {"w": "換える", "r": "かえる", "m": "바꾸다, 교환하다", "ex": "お金をドルに換える。"}, {"w": "機械", "r": "きかい", "m": "기계", "ex": "新しい機械を使う。"}, {"w": "休日", "r": "きゅうじつ", "m": "휴일", "ex": "休日は家でゆっくりする。"}, {"w": "塩", "r": "しお", "m": "소금", "ex": "料理に塩を入れる。"}, {"w": "制服", "r": "せいふく", "m": "제복, 교복", "ex": "学校では制服を着る。"}, {"w": "相談", "r": "そうだん", "m": "상담, 상의", "ex": "先生に相談する。"}, {"w": "卒業", "r": "そつぎょう", "m": "졸업", "ex": "来年高校を卒業する。"}, {"w": "確かだ", "r": "たしかだ", "m": "확실하다", "ex": "それは確かな情報だ。"}, {"w": "得意だ", "r": "とくいだ", "m": "잘하다, 자신 있다", "ex": "私は料理が得意だ。"}, {"w": "部分", "r": "ぶぶん", "m": "부분", "ex": "この部分を読んでください。"}, {"w": "命令", "r": "めいれい", "m": "명령", "ex": "上司の命令に従う。"}, {"w": "位置", "r": "いち", "m": "위치", "ex": "現在の位置を確認する。"}, {"w": "下線", "r": "かせん", "m": "밑줄", "ex": "重要な部分に下線を引く。"}, {"w": "汚い", "r": "きたない", "m": "더럽다", "ex": "この部屋は汚い。"}, {"w": "禁煙", "r": "きんえん", "m": "금연", "ex": "この場所は禁煙です。"}, {"w": "転ぶ", "r": "ころぶ", "m": "넘어지다", "ex": "道で転んだ。"}, {"w": "手術", "r": "しゅじゅつ", "m": "수술", "ex": "明日手術を受ける。"}, {"w": "商品", "r": "しょうひん", "m": "상품", "ex": "新しい商品を買った。"}, {"w": "早退", "r": "そうたい", "m": "조퇴", "ex": "今日は早退します。"}, {"w": "直接", "r": "ちょくせつ", "m": "직접", "ex": "本人に直接話す。"}, {"w": "冷える", "r": "ひえる", "m": "차가워지다, 식다", "ex": "夜になると体が冷える。"}, {"w": "回す", "r": "まわす", "m": "돌리다, 회전시키다", "ex": "ドアのノブを回す。"}, {"w": "結ぶ", "r": "むすぶ", "m": "매다, 묶다", "ex": "靴ひもを結ぶ。"}, {"w": "燃える", "r": "もえる", "m": "타다", "ex": "木が燃えている。"}, {"w": "折れる", "r": "おれる", "m": "부러지다, 꺾이다", "ex": "枝が折れた。"}, {"w": "観客", "r": "かんきゃく", "m": "관객", "ex": "観客から大きな拍手が起こった。"}, {"w": "共通", "r": "きょうつう", "m": "공통", "ex": "二人には共通の趣味がある。"}, {"w": "加える", "r": "くわえる", "m": "더하다, 보태다", "ex": "料理に塩を加える。"}, {"w": "訓練", "r": "くんれん", "m": "훈련", "ex": "毎日厳しい訓練をする。"}, {"w": "個人", "r": "こじん", "m": "개인", "ex": "これは個人の意見です。"}, {"w": "税金", "r": "ぜいきん", "m": "세금", "ex": "税金を払う。"}, {"w": "到着", "r": "とうちゃく", "m": "도착", "ex": "駅に到着した。"}, {"w": "独立", "r": "どくりつ", "m": "독립", "ex": "その国は独立した。"}, {"w": "測る", "r": "はかる", "m": "재다, 측정하다", "ex": "体温を測る。"}, {"w": "払う", "r": "はらう", "m": "내다, 지불하다", "ex": "代金を払う。"}, {"w": "方向", "r": "ほうこう", "m": "방향", "ex": "駅の方向へ歩く。"}, {"w": "豆", "r": "まめ", "m": "콩", "ex": "豆を煮る。"}, {"w": "申し込み", "r": "もうしこみ", "m": "신청", "ex": "申し込みを受け付ける。"}, {"w": "表す", "r": "あらわす", "m": "나타내다, 표현하다", "ex": "感謝の気持ちを言葉で表す。"}, {"w": "美しい", "r": "うつくしい", "m": "아름답다", "ex": "美しい景色を見る。"}, {"w": "首", "r": "くび", "m": "목", "ex": "首が痛い。"}];
+  const THEMES = [
+    { id: 'rain', label: 'RAINY NIGHT', mood: 'BYEOLLAE · RAINY NIGHT' },
+    { id: 'aurora', label: 'AURORA DRIFT', mood: 'BYEOLLAE · AURORA DRIFT' },
+    { id: 'quiet', label: 'QUIET BLACK', mood: 'BYEOLLAE · NIGHT MODE' }
+  ];
+  const DIMS = [0, 0.25, 0.50];
+  const DIM_LABELS = ['100%', '75%', '50%'];
+  const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  let themeIdx = 0;
+  let dimIdx = 0;
+  let showJP = true;
+  let wordIdx = Math.floor(Math.random() * Math.max(WORDS.length, 1));
+  let controlsTimer = null;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('proj_cfg') || '{}');
+    if (typeof saved.themeIdx === 'number') themeIdx = saved.themeIdx % THEMES.length;
+    if (typeof saved.dimIdx === 'number') dimIdx = saved.dimIdx % DIMS.length;
+    if (typeof saved.showJP === 'boolean') showJP = saved.showJP;
+  } catch (e) {}
+
+  const saveCfg = () => {
+    try {
+      localStorage.setItem('proj_cfg', JSON.stringify({ themeIdx, dimIdx, showJP }));
+    } catch (e) {}
+  };
+
+  // Clock
+  const elHM = document.getElementById('timeHM');
+  const elSec = document.getElementById('timeSec');
+  const elDate = document.getElementById('dateLine');
+  const elGreeting = document.getElementById('greeting');
+  const pad = n => String(n).padStart(2, '0');
+
+  function updateClock() {
+    const now = new Date();
+    elHM.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    elSec.textContent = pad(now.getSeconds());
+    elDate.textContent = `${now.getFullYear()}년 ${now.getMonth()+1}월 ${now.getDate()}일 ${WEEKDAYS[now.getDay()]}요일`;
+    const h = now.getHours();
+    if (h >= 5 && h < 12) elGreeting.textContent = 'GOOD MORNING';
+    else if (h >= 12 && h < 18) elGreeting.textContent = 'GOOD AFTERNOON';
+    else if (h >= 18 && h < 23) elGreeting.textContent = 'GOOD EVENING';
+    else elGreeting.textContent = 'QUIET NIGHT';
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // Anti burn-in gentle drift
+  const stage = document.getElementById('stage');
+  function driftStage() {
+    const x = (Math.random() - 0.5) * 18;
+    const y = (Math.random() - 0.5) * 14;
+    stage.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+  setInterval(driftStage, 45000);
+
+  // Theme & dim
+  const elThemeLabel = document.getElementById('themeLabel');
+  const elMoodLine = document.getElementById('moodLine');
+  const elDimLayer = document.getElementById('dimLayer');
+  const btnDim = document.getElementById('btnDim');
+  const btnToggleJP = document.getElementById('btnToggleJP');
+  const jpCard = document.getElementById('jpCard');
+
+  function applyTheme() {
+    const t = THEMES[themeIdx];
+    document.body.dataset.theme = t.id;
+    elThemeLabel.textContent = t.label;
+    elMoodLine.textContent = t.mood;
+    elDimLayer.style.opacity = String(DIMS[dimIdx]);
+    btnDim.textContent = `밝기 ${DIM_LABELS[dimIdx]}`;
+    jpCard.classList.toggle('hidden', !showJP);
+    btnToggleJP.textContent = showJP ? 'N3 카드 숨기기' : 'N3 카드 보이기';
+    initParticles();
+    saveCfg();
+  }
+
+  // Japanese N3 word cycling
+  const elJpTag = document.getElementById('jpTag');
+  const elJpWord = document.getElementById('jpWord');
+  const elJpReading = document.getElementById('jpReading');
+  const elJpMeaning = document.getElementById('jpMeaning');
+  const elJpExample = document.getElementById('jpExample');
+
+  function showWord(idx, animate = true) {
+    if (!WORDS.length) return;
+    wordIdx = ((idx % WORDS.length) + WORDS.length) % WORDS.length;
+    const item = WORDS[wordIdx];
+    const render = () => {
+      elJpTag.textContent = `JLPT N3 · ${wordIdx + 1} / ${WORDS.length}`;
+      elJpWord.textContent = item.w;
+      elJpReading.textContent = item.r && item.r !== item.w ? item.r : '';
+      elJpMeaning.textContent = item.m;
+      elJpExample.textContent = item.ex || '';
+      jpCard.classList.remove('fade');
+    };
+    if (animate) {
+      jpCard.classList.add('fade');
+      setTimeout(render, 360);
+    } else {
+      render();
+    }
+  }
+  showWord(wordIdx, false);
+  setInterval(() => {
+    if (showJP) showWord(wordIdx + 1, true);
+  }, 18000);
+
+  // Live weather (Byeollae, Namyangju via Open-Meteo, no API key needed)
+  const WMO = {
+    0: '맑음', 1: '대체로 맑음', 2: '구름 조금', 3: '흐림',
+    45: '안개', 48: '짙은 안개',
+    51: '이슬비', 53: '이슬비', 55: '강한 이슬비',
+    61: '약한 비', 63: '비', 65: '강한 비',
+    71: '약한 눈', 73: '눈', 75: '강한 눈', 77: '싸락눈',
+    80: '소나기', 81: '소나기', 82: '강한 소나기',
+    85: '눈 소나기', 86: '강한 눈 소나기', 95: '뇌우'
+  };
+  const elWTemp = document.getElementById('wTemp');
+  const elWDesc = document.getElementById('wDesc');
+  const elWSub = document.getElementById('wSub');
+
+  async function fetchWeather() {
+    try {
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude=37.674&longitude=127.125&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code&timezone=Asia%2FSeoul';
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const c = data.current;
+      elWTemp.textContent = `${Math.round(c.temperature_2m)}°`;
+      elWDesc.textContent = WMO[c.weather_code] || '흐림';
+      elWSub.textContent = `체감 ${Math.round(c.apparent_temperature)}° · 습도 ${Math.round(c.relative_humidity_2m)}%`;
+    } catch (e) {
+      elWDesc.textContent = '오프라인';
+    }
+  }
+  fetchWeather();
+  setInterval(fetchWeather, 15 * 60 * 1000);
+
+  // Controls
+  const controls = document.getElementById('controls');
+  function revealControls() {
+    controls.classList.add('visible');
+    clearTimeout(controlsTimer);
+    controlsTimer = setTimeout(() => controls.classList.remove('visible'), 4200);
+  }
+  ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(ev =>
+    window.addEventListener(ev, revealControls, { passive: true })
+  );
+
+  const nextTheme = (d = 1) => { themeIdx = (themeIdx + d + THEMES.length) % THEMES.length; applyTheme(); };
+  document.getElementById('btnTheme').onclick = () => nextTheme(1);
+  document.getElementById('btnWord').onclick = () => showWord(wordIdx + 1, true);
+  jpCard.onclick = () => showWord(wordIdx + 1, true);
+  btnToggleJP.onclick = () => { showJP = !showJP; applyTheme(); };
+  btnDim.onclick = () => { dimIdx = (dimIdx + 1) % DIMS.length; applyTheme(); };
+  document.getElementById('btnFull').onclick = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  };
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') nextTheme(1);
+    else if (e.key === 'ArrowLeft') nextTheme(-1);
+    else if (e.key === 'ArrowDown' || e.key === ' ') showWord(wordIdx + 1, true);
+    else if (e.key === 'ArrowUp') showWord(wordIdx - 1, true);
+    else if (e.key.toLowerCase() === 'b') { dimIdx = (dimIdx + 1) % DIMS.length; applyTheme(); }
+    else if (e.key.toLowerCase() === 'w') { showJP = !showJP; applyTheme(); }
+    else if (e.key.toLowerCase() === 'f') document.getElementById('btnFull').click();
+  });
+
+  // Lightweight canvas particles (rain streaks or soft bokeh)
+  const canvas = document.getElementById('fx');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, drops = [], bokeh = [];
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initParticles();
+  }
+
+  function initParticles() {
+    drops = [];
+    bokeh = [];
+    const mode = THEMES[themeIdx].id;
+    if (mode === 'rain') {
+      const count = Math.min(95, Math.floor(W / 16));
+      for (let i = 0; i < count; i++) {
+        drops.push({
+          x: Math.random() * (W + 200),
+          y: Math.random() * H,
+          len: 14 + Math.random() * 26,
+          spd: 2.2 + Math.random() * 3.4,
+          alpha: 0.06 + Math.random() * 0.14
+        });
+      }
+      for (let i = 0; i < 14; i++) {
+        bokeh.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          r: 18 + Math.random() * 58,
+          vx: (Math.random() - 0.5) * 0.15,
+          vy: -0.05 - Math.random() * 0.12,
+          a: 0.02 + Math.random() * 0.035,
+          warm: i % 3 !== 0
+        });
+      }
+    } else if (mode === 'aurora') {
+      for (let i = 0; i < 28; i++) {
+        bokeh.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          r: 1.0 + Math.random() * 2.2,
+          vx: 0,
+          vy: -0.04 - Math.random() * 0.06,
+          a: 0.18 + Math.random() * 0.35,
+          warm: false
+        });
+      }
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const mode = THEMES[themeIdx].id;
+    if (mode === 'rain') {
+      for (const b of bokeh) {
+        b.x += b.vx; b.y += b.vy;
+        if (b.y + b.r < 0) { b.y = H + b.r; b.x = Math.random() * W; }
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fillStyle = b.warm ? `rgba(244,184,96,${b.a})` : `rgba(148,185,255,${b.a})`;
+        ctx.fill();
+      }
+      ctx.lineWidth = 1;
+      for (const d of drops) {
+        d.x -= d.spd * 0.22;
+        d.y += d.spd;
+        if (d.y > H + 30) { d.y = -30; d.x = Math.random() * (W + 180); }
+        ctx.strokeStyle = `rgba(205,220,255,${d.alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - d.len * 0.22, d.y + d.len);
+        ctx.stroke();
+      }
+    } else if (mode === 'aurora') {
+      for (const s of bokeh) {
+        s.y += s.vy;
+        if (s.y < -5) { s.y = H + 5; s.x = Math.random() * W; }
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(220,248,255,${s.a})`;
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener('resize', resize);
+  applyTheme();
+  resize();
+  draw();
+})();
+</script>
+</body>
+</html>
