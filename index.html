@@ -941,10 +941,19 @@
   const hudTime   = document.getElementById('hudTime');
 
   async function pollHud() {
+    let s = null;
     try {
-      const res = await fetch('./status.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) return;
-      const s = await res.json();
+      const rLocal = await fetch('http://127.0.0.1:8765/api/hud?t=' + Date.now(), { cache: 'no-store' });
+      if (rLocal.ok) s = await rLocal.json();
+    } catch (e) {}
+    if (!s) {
+      try {
+        const res = await fetch('./status.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        s = await res.json();
+      } catch (e) { return; }
+    }
+    try {
       const show = !!s.active && s.state !== 'idle';
       hudToast.classList.toggle('visible', show);
       if (!show) return;
@@ -966,7 +975,7 @@
     } catch (e) {}
   }
   pollHud();
-  setInterval(pollHud, 8000);
+  setInterval(pollHud, 4000);
 
   // Universal Live Canvas polling (canvas.json in same GitHub Pages repo)
   const canvasLayer = document.getElementById('canvasLayer');
@@ -1034,18 +1043,39 @@
   }
 
   async function pollCanvas() {
+    let c = null;
     try {
-      const res = await fetch('./canvas.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) return;
-      const c = await res.json();
-      const key = JSON.stringify(c);
-      if (key === lastCanvasKey) return;
-      lastCanvasKey = key;
-      renderCanvas(c);
+      const rLocal = await fetch('http://127.0.0.1:8765/api/canvas?t=' + Date.now(), { cache: 'no-store' });
+      if (rLocal.ok) c = await rLocal.json();
     } catch (e) {}
+    if (!c) {
+      try {
+        const res = await fetch('./canvas.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        c = await res.json();
+      } catch (e) { return; }
+    }
+    const key = JSON.stringify(c);
+    if (key === lastCanvasKey) return;
+    lastCanvasKey = key;
+    renderCanvas(c);
   }
   pollCanvas();
-  setInterval(pollCanvas, 4000);
+  setInterval(pollCanvas, 1200);
+
+  // Remote Escape/Backspace cleanly returns to clock mode
+  window.addEventListener('keydown', (e) => {
+    if ((e.key === 'Escape' || e.key === 'Backspace') && canvasLayer.classList.contains('active')) {
+      const reset = { mode: 'clock', version: Date.now(), label: 'BEAM CANVAS' };
+      lastCanvasKey = JSON.stringify(reset);
+      renderCanvas(reset);
+      fetch('http://127.0.0.1:8765/api/canvas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reset)
+      }).catch(() => {});
+    }
+  });
 
   window.addEventListener('resize', resize);
   applyTheme();
