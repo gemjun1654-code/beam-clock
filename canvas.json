@@ -1,6 +1,7 @@
 {
-  "mode": "clock",
-  "version": 1,
-  "label": "BEAM CANVAS",
-  "updated": "2026-12-24 01:18 KST"
+  "mode": "iframe",
+  "version": 2,
+  "label": "BUS 49679",
+  "url": "./modes/bus-49679/index.html",
+  "updated": "2026-12-24 01:22 KST"
 }
