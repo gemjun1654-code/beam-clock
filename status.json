@@ -1,11 +1,11 @@
 {
-  "active": false,
-  "state": "idle",
-  "badge": "READY",
-  "title": "Pickle Live Monitor",
-  "step": "작업 대기 중",
-  "detail": "",
-  "percent": 0,
-  "eta": "",
-  "updated": ""
+  "active": true,
+  "state": "running",
+  "badge": "PICKLE LIVE",
+  "title": "TP350 실시간 HUD 테스트",
+  "step": "벽 우측 상단에 이렇게 떠요 ✨",
+  "detail": "68 / 100",
+  "percent": 68,
+  "eta": "약 1분",
+  "updated": "00:32"
 }
