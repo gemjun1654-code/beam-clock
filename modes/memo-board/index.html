@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>💬 한 줄 메모판</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background:
+      radial-gradient(circle at 14% 10%, rgba(125, 211, 252, 0.11), transparent 44%),
+      radial-gradient(circle at 86% 90%, rgba(167, 139, 250, 0.10), transparent 46%),
+      #05070d;
+    color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .wrap {
+    width: 100%; height: 100%;
+    padding: clamp(12px, 2vh, 26px) clamp(24px, 3.4vw, 54px) clamp(56px, 5.2vw, 84px);
+    display: flex; flex-direction: column;
+    gap: clamp(6px, 1vh, 12px);
+    animation: shift 120s ease-in-out infinite alternate;
+  }
+  @keyframes shift {
+    0% { transform: translate(0, 0); }
+    100% { transform: translate(6px, -4px); }
+  }
+  .top {
+    flex: none; display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    padding-bottom: clamp(6px, 0.9vh, 11px);
+    gap: 12px;
+  }
+  .brand { display: flex; align-items: baseline; gap: clamp(8px, 0.9vw, 14px); min-width: 0; }
+  .brand .ico { font-size: clamp(16px, 1.6vw, 28px); }
+  .brand .title { font-size: clamp(15px, 1.5vw, 26px); font-weight: 800; letter-spacing: 0.08em; color: #7dd3fc; }
+  .brand .sub { font-size: clamp(11px, 0.95vw, 16px); color: rgba(148, 163, 184, 0.85); font-weight: 600; white-space: nowrap; }
+  .clock-box { text-align: right; flex: none; }
+  .clock { font-size: clamp(17px, 1.7vw, 30px); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; color: #e2e8f0; }
+  .clock-date { font-size: clamp(10px, 0.88vw, 14px); color: rgba(148, 163, 184, 0.85); margin-top: 1px; }
+
+  .stage {
+    flex: 1; min-height: 0; min-width: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: clamp(8px, 1.2vh, 16px);
+    padding: 0 clamp(4px, 2.4vw, 40px);
+  }
+  .label-chip {
+    flex: none; display: none;
+    font-size: clamp(15px, 1.65vw, 30px); font-weight: 800;
+    color: #bae6fd; background: rgba(125, 211, 252, 0.12);
+    border: 1px solid rgba(125, 211, 252, 0.40);
+    border-radius: 999px;
+    padding: clamp(4px, 0.7vh, 9px) clamp(14px, 1.5vw, 26px);
+    letter-spacing: 0.02em;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .msg-box {
+    flex: 1; min-height: 0; width: 100%;
+    display: none; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  .msg {
+    display: inline-block; max-width: 100%;
+    font-size: 100px; line-height: 1.16; font-weight: 900;
+    letter-spacing: -0.02em; text-align: center;
+    color: #ffffff;
+    text-shadow: 0 0 70px rgba(125, 211, 252, 0.18);
+    white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere;
+    transition: opacity 0.34s ease, transform 0.34s ease;
+  }
+  .msg.out { opacity: 0; transform: translateY(10px) scale(0.985); }
+
+  .guide {
+    display: none; flex-direction: column; align-items: center;
+    gap: clamp(8px, 1.3vh, 16px);
+    max-width: min(94%, 1120px); text-align: center;
+  }
+  .guide h2 { font-size: clamp(26px, 3vw, 56px); font-weight: 800; color: #e2e8f0; letter-spacing: -0.01em; }
+  .guide p { font-size: clamp(12px, 1.2vw, 21px); color: #94a3b8; font-weight: 600; line-height: 1.45; word-break: keep-all; }
+  .guide code {
+    display: block; width: 100%; text-align: left;
+    white-space: pre-wrap; word-break: break-all;
+    background: rgba(13, 20, 34, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-left: 4px solid #7dd3fc;
+    border-radius: clamp(11px, 1vw, 16px);
+    padding: clamp(9px, 1.2vw, 18px) clamp(11px, 1.4vw, 22px);
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", "D2Coding", monospace;
+    font-size: clamp(10.5px, 1vw, 17px); line-height: 1.6; color: #cbd5e1;
+  }
+  .guide code .url { color: #7dd3fc; font-weight: 700; }
+  .guide .alt { font-size: clamp(11px, 1vw, 17px); color: rgba(148, 163, 184, 0.85); }
+
+  .bottom {
+    flex: none; display: flex; justify-content: space-between; align-items: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: clamp(6px, 0.9vh, 10px);
+    font-size: clamp(11px, 1vw, 17px); color: rgba(148, 163, 184, 0.88);
+    gap: 12px;
+  }
+  .status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sdot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 10px #34d399; }
+  .sdot.off { background: #fbbf24; box-shadow: 0 0 10px #fbbf24; }
+  .sdot.wait { background: #94a3b8; box-shadow: none; }
+  .meta { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <span class="ico">💬</span>
+      <span class="title">MESSAGE BOARD</span>
+      <span class="sub">한 줄 메모판 · 실시간 화이트보드</span>
+    </div>
+    <div class="clock-box">
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="clock-date" id="clockDate">----.--.--</div>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="label-chip" id="labelChip"></div>
+    <div class="msg-box" id="msgBox"><div class="msg" id="msg"></div></div>
+    <div class="guide" id="guide">
+      <h2>아직 메모가 없어요</h2>
+      <p>시리 단축어로 아래 주소에 JSON을 보내면 이 화면에 메시지가 바로 떠요.</p>
+      <code><span class="url">POST http://192.168.35.7:8765/api/canvas</span>
+{"mode":"iframe","label":"오늘 할 일",
+ "url":"./modes/memo-board/index.html","text":"내일 9시 과제 제출!"}</code>
+      <p class="alt">또는 이 화면 주소에 <b>?text=내용</b> 을 붙여도 바로 표시돼요. · 2초마다 자동 확인</p>
+    </div>
+  </main>
+
+  <footer class="bottom">
+    <div class="status"><span class="sdot wait" id="sdot"></span><span id="statusText">연결 확인 중…</span></div>
+    <div class="meta" id="updatedText">마지막 업데이트 --:--:--</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var API = 'http://127.0.0.1:8765/api/canvas';
+  var POLL_MS = 2000;
+  var params;
+  try { params = new URLSearchParams(window.location.search || ''); } catch (e) { params = { get: function () { return ''; } }; }
+  var paramText = (params.get('text') || '').trim();
+  var paramLabel = (params.get('label') || '').trim();
+
+  var el = {
+    clock: document.getElementById('clock'),
+    clockDate: document.getElementById('clockDate'),
+    labelChip: document.getElementById('labelChip'),
+    msgBox: document.getElementById('msgBox'),
+    msg: document.getElementById('msg'),
+    guide: document.getElementById('guide'),
+    sdot: document.getElementById('sdot'),
+    statusText: document.getElementById('statusText'),
+    updatedText: document.getElementById('updatedText')
+  };
+
+  var connected = false;      // last poll reached the beam server
+  var everPolled = false;
+  var lastGood = null;        // last {main,label} received from canvas API
+  var currentKey = null;      // key of what is currently on screen
+  var currentMain = '';
+  var lastUpdate = null;
+  var swapTimer = null;
+  var polling = false;
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function kst(ms) {
+    var d = new Date(ms + 9 * 3600000);
+    return {
+      y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), w: d.getUTCDay(),
+      h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds()
+    };
+  }
+  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function tickClock() {
+    var p = kst(Date.now());
+    el.clock.textContent = pad(p.h) + ':' + pad(p.mi) + ':' + pad(p.s);
+    el.clockDate.textContent = p.y + '.' + pad(p.mo) + '.' + pad(p.d) + ' (' + WEEK[p.w] + ') KST';
+  }
+  tickClock();
+  setInterval(tickClock, 250);
+
+  function toStr(v) {
+    if (v == null) return '';
+    if (Array.isArray(v)) return v.map(toStr).filter(Boolean).join(' ').trim();
+    if (typeof v === 'string') return v.trim();
+    if (typeof v === 'number') return String(v);
+    return '';
+  }
+  function extract(d) {
+    if (!d || typeof d !== 'object') return { main: '', label: '' };
+    var label = toStr(d.label);
+    var main = toStr(d.text) || toStr(d.body) || '';
+    if (!main) { main = label; label = ''; }
+    return { main: main, label: label };
+  }
+
+  function fitMessage() {
+    var m = el.msg;
+    if (!currentMain) return;
+    var box = el.msgBox;
+    var maxW = box.clientWidth;
+    var maxH = box.clientHeight;
+    if (maxW < 10 || maxH < 10) return;
+    var lo = 14;
+    var hi = Math.max(40, Math.min(maxH, 560));
+    m.style.fontSize = '10px';
+    // offsetWidth/offsetHeight ignore CSS transforms (the fade/scale class), so they measure true layout size
+    for (var i = 0; i < 26; i++) {
+      var mid = (lo + hi) / 2;
+      m.style.fontSize = mid + 'px';
+      if (m.offsetWidth <= maxW + 0.5 && m.offsetHeight <= maxH + 0.5) lo = mid; else hi = mid;
+    }
+    lo = Math.floor(lo);
+    m.style.fontSize = lo + 'px';
+    while (lo > 12 && (m.offsetWidth > maxW + 0.5 || m.offsetHeight > maxH + 0.5)) {
+      lo -= 1;
+      m.style.fontSize = lo + 'px';
+    }
+  }
+
+  function renderUpdated() {
+    if (lastUpdate) {
+      var p = kst(lastUpdate);
+      el.updatedText.textContent = '마지막 업데이트 ' + pad(p.h) + ':' + pad(p.mi) + ':' + pad(p.s) + ' · 2초마다 자동 확인';
+    } else {
+      el.updatedText.textContent = '마지막 업데이트 --:--:-- · 2초마다 자동 확인';
+    }
+  }
+
+  function renderStatus() {
+    var hasMsg = !!currentMain;
+    el.sdot.classList.remove('off', 'wait');
+    if (!everPolled) {
+      el.sdot.classList.add('wait');
+      el.statusText.textContent = '연결 확인 중…';
+    } else if (connected) {
+      el.statusText.textContent = hasMsg ? 'LIVE · 127.0.0.1:8765 연결됨' : 'LIVE · 127.0.0.1:8765 연결됨 · 메시지 대기 중';
+    } else {
+      el.sdot.classList.add('off');
+      el.statusText.textContent = hasMsg ? '오프라인 · 대체 텍스트 표시 중 (?text=)' : '오프라인 · 기본 안내 표시 중';
+    }
+  }
+
+  function applyContent(main, label, immediate) {
+    main = (main || '').trim();
+    label = (label || '').trim();
+    var key = main + '\u0001' + label;
+    if (key === currentKey) return false;
+    var isFirst = currentKey === null;
+    currentKey = key;
+
+    if (swapTimer) { clearTimeout(swapTimer); swapTimer = null; }
+
+    if (main) {
+      currentMain = main;
+      el.guide.style.display = 'none';
+      el.msgBox.style.display = 'flex';
+      if (label) { el.labelChip.textContent = label; el.labelChip.style.display = 'block'; }
+      else { el.labelChip.style.display = 'none'; }
+
+      var swap = function () {
+        el.msg.textContent = main;
+        fitMessage();
+        el.msg.classList.remove('out');
+      };
+      if (immediate || isFirst) {
+        swap();
+      } else {
+        el.msg.classList.add('out');
+        swapTimer = setTimeout(function () { swapTimer = null; swap(); }, 280);
+      }
+    } else {
+      currentMain = '';
+      el.msgBox.style.display = 'none';
+      el.msg.textContent = '';
+      el.labelChip.style.display = 'none';
+      el.guide.style.display = 'flex';
+    }
+    lastUpdate = Date.now();
+    renderUpdated();
+    renderStatus();
+    return true;
+  }
+
+  function showFallback(fromConnectedEmpty) {
+    if (paramText) {
+      // URL parameter overrides (used when the local API cannot be reached)
+      applyContent(paramText, paramLabel);
+    } else if (!fromConnectedEmpty && lastGood) {
+      // keep showing the last canvas message while offline
+      applyContent(lastGood.main, lastGood.label);
+    } else {
+      applyContent('', '');
+    }
+  }
+
+  function poll() {
+    if (polling) return;
+    polling = true;
+    var ctrl = null, to = null;
+    try {
+      if (typeof AbortController !== 'undefined') {
+        ctrl = new AbortController();
+        to = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 1500);
+      }
+    } catch (e) {}
+
+    fetch(API + '?t=' + Date.now(), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (d) {
+        if (to) clearTimeout(to);
+        connected = true; everPolled = true;
+        var x = extract(d);
+        if (x.main) {
+          lastGood = x;
+          applyContent(x.main, x.label);
+        } else {
+          showFallback(true);
+        }
+        renderStatus();
+      })
+      .catch(function () {
+        if (to) clearTimeout(to);
+        connected = false; everPolled = true;
+        showFallback(false);
+        renderStatus();
+      })
+      .then(function () {
+        polling = false;
+        setTimeout(poll, POLL_MS);
+      });
+  }
+
+  var resizeQueued = false;
+  window.addEventListener('resize', function () {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    requestAnimationFrame(function () {
+      resizeQueued = false;
+      fitMessage();
+    });
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'r' || e.key === 'R') poll();
+  });
+
+  // Initial paint: URL param or guidance, then start polling immediately.
+  if (paramText) applyContent(paramText, paramLabel, true);
+  else applyContent('', '', true);
+  renderUpdated();
+  renderStatus();
+  poll();
+})();
+</script>
+</body>
+</html>

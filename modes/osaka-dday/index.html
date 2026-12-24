@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>✈️ 오사카 D-Day 보드 (2027.02.10 ~ 02.12)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background:
+      radial-gradient(circle at 12% 12%, rgba(251, 191, 36, 0.12), transparent 44%),
+      radial-gradient(circle at 88% 86%, rgba(56, 189, 248, 0.12), transparent 48%),
+      #05070d;
+    color: #f8fafc;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .wrap {
+    width: 100%; height: 100%;
+    padding: clamp(12px, 2vh, 28px) clamp(24px, 3.2vw, 52px) clamp(56px, 5.2vw, 84px);
+    display: flex; flex-direction: column;
+    gap: clamp(8px, 1.1vh, 14px);
+    animation: shift 120s ease-in-out infinite alternate;
+  }
+  @keyframes shift {
+    0% { transform: translate(0, 0); }
+    100% { transform: translate(6px, -4px); }
+  }
+  .top {
+    flex: none;
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.09);
+    padding-bottom: clamp(6px, 0.9vh, 11px);
+    gap: 14px;
+  }
+  .brand { min-width: 0; }
+  .kicker {
+    font-size: clamp(11px, 0.98vw, 16px); font-weight: 700;
+    color: #fbbf24; letter-spacing: 0.12em; margin-bottom: 3px;
+  }
+  .title {
+    font-size: clamp(20px, 2.1vw, 38px); font-weight: 800; letter-spacing: -0.02em;
+    line-height: 1.1; white-space: nowrap;
+  }
+  .clocks { display: flex; align-items: center; gap: clamp(8px, 0.9vw, 14px); flex: none; }
+  .clock-chip {
+    display: flex; align-items: baseline; gap: 8px;
+    background: rgba(13, 20, 34, 0.75);
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 12px;
+    padding: clamp(4px, 0.7vh, 8px) clamp(10px, 1vw, 16px);
+    white-space: nowrap;
+  }
+  .clock-chip .tz { font-size: clamp(10px, 0.85vw, 14px); color: #94a3b8; font-weight: 600; }
+  .clock-chip b {
+    font-size: clamp(16px, 1.55vw, 28px); font-weight: 800;
+    font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
+  }
+  .clock-date {
+    font-size: clamp(11px, 0.9vw, 15px); color: rgba(148, 163, 184, 0.9);
+    text-align: right; white-space: nowrap;
+  }
+
+  .grid {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+    gap: clamp(12px, 1.6vw, 26px);
+  }
+  .card {
+    background: rgba(13, 20, 34, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: clamp(16px, 1.5vw, 26px);
+    padding: clamp(14px, 1.8vw, 28px);
+    backdrop-filter: blur(10px);
+    min-width: 0; min-height: 0;
+  }
+  .hero {
+    display: flex; flex-direction: column;
+    gap: clamp(8px, 1.3vh, 16px);
+    background:
+      radial-gradient(circle at 85% 15%, rgba(251, 191, 36, 0.16), transparent 52%),
+      rgba(13, 20, 34, 0.80);
+  }
+  .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex: none; }
+  .hero-top .k { font-size: clamp(12px, 1.05vw, 18px); font-weight: 700; color: #fbbf24; letter-spacing: 0.1em; }
+  .pill {
+    font-size: clamp(11px, 0.95vw, 16px); font-weight: 700;
+    padding: 4px 12px; border-radius: 999px;
+    background: rgba(251, 191, 36, 0.14); color: #fde68a;
+    border: 1px solid rgba(251, 191, 36, 0.35); white-space: nowrap;
+  }
+  .dday-line { display: flex; align-items: baseline; gap: clamp(10px, 1.1vw, 18px); flex: none; }
+  .dday {
+    font-size: clamp(92px, 11.6vw, 210px); font-weight: 900; line-height: 0.88;
+    letter-spacing: -0.04em; color: #fcd34d;
+    text-shadow: 0 0 50px rgba(251, 191, 36, 0.25);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .dday.during { color: #4ade80; text-shadow: 0 0 50px rgba(74, 222, 128, 0.25); }
+  .dday.after { color: #94a3b8; text-shadow: none; }
+  .dday-cap { font-size: clamp(16px, 1.7vw, 30px); font-weight: 700; color: #e2e8f0; white-space: nowrap; }
+  .count-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: clamp(7px, 0.9vw, 16px);
+    flex: none;
+  }
+  .cnt {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: clamp(10px, 0.9vw, 16px);
+    padding: clamp(5px, 0.8vh, 10px) 6px;
+    text-align: center; min-width: 0;
+  }
+  .cnt b {
+    display: block; font-size: clamp(24px, 2.85vw, 52px); font-weight: 800;
+    font-variant-numeric: tabular-nums; line-height: 1.05;
+  }
+  .cnt span { display: block; font-size: clamp(10px, 0.88vw, 15px); color: #94a3b8; margin-top: 1px; }
+  .trip-line {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
+    margin-top: auto; flex: none;
+  }
+  .trip-line b {
+    font-size: clamp(17px, 1.85vw, 34px); font-weight: 800; letter-spacing: -0.01em;
+  }
+  .trip-line span { font-size: clamp(13px, 1.3vw, 23px); color: #94a3b8; font-weight: 600; }
+
+  .side { display: flex; flex-direction: column; gap: clamp(10px, 1.4vh, 18px); min-height: 0; min-width: 0; }
+  .side .card {
+    flex: 1; display: flex; flex-direction: column; justify-content: space-between;
+    gap: 4px;
+  }
+  .card-head {
+    display: flex; align-items: center; gap: 8px;
+    font-size: clamp(12px, 1.08vw, 18px); font-weight: 700; color: #94a3b8; letter-spacing: 0.04em;
+  }
+  .card-head .ico { font-size: 1.25em; }
+  .card-head .live {
+    margin-left: auto; font-size: 0.8em; color: #34d399; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .live-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 10px #34d399;
+    animation: pulse 2.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .rate-main {
+    font-size: clamp(22px, 2.55vw, 46px); font-weight: 800; line-height: 1.15;
+    color: #4ade80; letter-spacing: -0.02em; word-break: keep-all;
+  }
+  .rate-main.loading, .rate-main.fail { color: #94a3b8; font-size: clamp(16px, 1.65vw, 30px); }
+  .weather-main {
+    display: flex; align-items: baseline; gap: 10px;
+    font-size: clamp(26px, 3.1vw, 56px); font-weight: 800; line-height: 1.1;
+    color: #f8fafc; letter-spacing: -0.02em;
+  }
+  .weather-main .emo { font-size: 0.95em; }
+  .weather-main .deg { font-size: 0.62em; font-weight: 700; color: #bae6fd; }
+  .weather-main.loading, .weather-main.fail { color: #94a3b8; font-size: clamp(16px, 1.65vw, 30px); }
+  .sub {
+    font-size: clamp(11px, 1.05vw, 18px); color: #cbd5e1; font-weight: 600;
+    line-height: 1.4; word-break: keep-all;
+  }
+  .sub.dim { color: rgba(148, 163, 184, 0.85); font-weight: 500; }
+
+  .tips {
+    flex: none;
+    background: rgba(13, 20, 34, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: clamp(11px, 1vw, 16px);
+    padding: clamp(7px, 0.95vh, 12px) clamp(12px, 1.4vw, 22px);
+    display: flex; flex-direction: column; gap: 3px;
+    font-size: clamp(10.5px, 0.94vw, 15.5px); line-height: 1.35; color: #cbd5e1;
+  }
+  .tips .row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tips .tag {
+    display: inline-block; font-weight: 800; color: #fbbf24;
+    margin-right: 8px; letter-spacing: 0.02em;
+  }
+  .tips .row.two .tag { color: #7dd3fc; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="kicker">✈️ OSAKA D-DAY · FIRST TRIP ABROAD</div>
+      <div class="title">오사카 2박 3일 · 첫 해외여행</div>
+    </div>
+    <div class="clocks">
+      <div class="clock-chip"><span class="tz">서울 KST</span><b id="clkKst">--:--:--</b></div>
+      <div class="clock-chip"><span class="tz">오사카 JST</span><b id="clkJst">--:--:--</b></div>
+      <div class="clock-date" id="clockDate">----.--.--</div>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card hero">
+      <div class="hero-top">
+        <span class="k">TRIP COUNTDOWN · 출발까지</span>
+        <span class="pill">2박 3일 · 간사이 KIX</span>
+      </div>
+
+      <div class="dday-line">
+        <span class="dday" id="dday">D-48</span>
+        <span class="dday-cap" id="ddayCap">출발까지</span>
+      </div>
+
+      <div class="count-grid">
+        <div class="cnt"><b id="cdD">0</b><span>일</span></div>
+        <div class="cnt"><b id="cdH">00</b><span>시간</span></div>
+        <div class="cnt"><b id="cdM">00</b><span>분</span></div>
+        <div class="cnt"><b id="cdS">00</b><span>초</span></div>
+      </div>
+
+      <div class="trip-line">
+        <b>2027.02.10 (수) ~ 02.12 (금)</b>
+        <span>2박 3일 · 오사카 · 간사이 국제공항(KIX)</span>
+      </div>
+    </section>
+
+    <section class="side">
+      <div class="card">
+        <div class="card-head"><span class="ico">💴</span>실시간 엔화 환율<span class="live"><span class="live-dot"></span>LIVE</span></div>
+        <div class="rate-main loading" id="rateMain">환율 불러오는 중…</div>
+        <div class="sub" id="rateSub">open.er-api.com · 30분마다 자동 갱신</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span class="ico">🌤️</span>오사카 현재 날씨<span class="live"><span class="live-dot"></span>LIVE</span></div>
+        <div class="weather-main loading" id="wxMain">날씨 불러오는 중…</div>
+        <div class="sub" id="wxSub">open-meteo.com · 10분마다 자동 갱신</div>
+        <div class="sub dim" id="wxDaily"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="tips">
+    <div class="row"><span class="tag">면세 리펀드</span>2026.11 시행 · 매장에서 세금 포함 결제 → 출국 시 세관 확인 후 환급 · 여권 지참, 수하물 위탁 전에!</div>
+    <div class="row two"><span class="tag">가성비 3줄</span>① 엔화는 시내 ATM·환전소에서 소액씩 ② 교통패스는 하루 동선 계산 후 구매 ③ 편의점·마트로 아침·간식 해결</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  // 2027년 2월 10일(수) 출발 ~ 2월 12일(금) 귀국, 2박 3일 (KST/JST = UTC+9)
+  var TRIP_START = Date.parse('2027-02-10T00:00:00+09:00');
+  var TRIP_END   = Date.parse('2027-02-12T23:59:59+09:00');
+  var DAY = 86400000;
+  var WEEK = ['일','월','화','수','목','금','토'];
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function kstParts(ms) {
+    var d = new Date(ms + 9 * 3600000);
+    return {
+      y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), w: d.getUTCDay(),
+      h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds()
+    };
+  }
+  function hhmmss(p) { return pad(p.h) + ':' + pad(p.mi) + ':' + pad(p.s); }
+
+  var el = {
+    clkKst: document.getElementById('clkKst'),
+    clkJst: document.getElementById('clkJst'),
+    clockDate: document.getElementById('clockDate'),
+    dday: document.getElementById('dday'),
+    ddayCap: document.getElementById('ddayCap'),
+    cdD: document.getElementById('cdD'),
+    cdH: document.getElementById('cdH'),
+    cdM: document.getElementById('cdM'),
+    cdS: document.getElementById('cdS'),
+    rateMain: document.getElementById('rateMain'),
+    rateSub: document.getElementById('rateSub'),
+    wxMain: document.getElementById('wxMain'),
+    wxSub: document.getElementById('wxSub'),
+    wxDaily: document.getElementById('wxDaily')
+  };
+
+  // ---------- clock & countdown ----------
+  function updateClock() {
+    var now = Date.now();
+    var p = kstParts(now);
+    var t = hhmmss(p);
+    el.clkKst.textContent = t;   // KST (UTC+9)
+    el.clkJst.textContent = t;   // JST (UTC+9)
+    el.clockDate.textContent = p.y + '.' + pad(p.mo) + '.' + pad(p.d) + ' (' + WEEK[p.w] + ')';
+
+    var target, cap, cls = '';
+    if (now < TRIP_START) {
+      target = TRIP_START; cap = '출발까지';
+    } else if (now <= TRIP_END) {
+      target = TRIP_END; cap = '여행 ' + Math.min(3, Math.floor((now - TRIP_START) / DAY) + 1) + '일차 · 오사카'; cls = 'during';
+    } else {
+      target = now; cap = '오사카 여행을 다녀왔어요 ✈️'; cls = 'after';
+    }
+
+    if (now < TRIP_START) {
+      var leftDays = Math.ceil((TRIP_START - now) / DAY);
+      el.dday.textContent = 'D-' + leftDays;
+      el.ddayCap.textContent = cap;
+    } else if (now <= TRIP_END) {
+      el.dday.textContent = '여행 중';
+      el.ddayCap.textContent = cap;
+    } else {
+      el.dday.textContent = '완료';
+      el.ddayCap.textContent = cap;
+    }
+    el.dday.className = 'dday ' + cls;
+
+    var diff = Math.max(0, target - now);
+    var d = Math.floor(diff / DAY);
+    var h = Math.floor((diff % DAY) / 3600000);
+    var m = Math.floor((diff % 3600000) / 60000);
+    var s = Math.floor((diff % 60000) / 1000);
+    if (now > TRIP_END) { d = h = m = s = 0; }
+    el.cdD.textContent = String(d);
+    el.cdH.textContent = pad(h);
+    el.cdM.textContent = pad(m);
+    el.cdS.textContent = pad(s);
+  }
+  updateClock();
+  setInterval(updateClock, 250);
+
+  // ---------- exchange rate (JPY -> KRW) ----------
+  var rateRetry = null;
+  function loadRate() {
+    if (rateRetry) { clearTimeout(rateRetry); rateRetry = null; }
+    fetch('https://open.er-api.com/v6/latest/JPY', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (d) {
+        if (!d || d.result !== 'success' || !d.rates || typeof d.rates.KRW !== 'number') throw new Error('bad payload');
+        var jpy = d.rates.KRW;                       // KRW per 1 JPY
+        var per100 = Math.round(jpy * 100);
+        el.rateMain.className = 'rate-main';
+        el.rateMain.textContent = '100엔 = ₩' + per100.toLocaleString('ko-KR');
+        var upMs = d.time_last_update_unix ? d.time_last_update_unix * 1000 : Date.now();
+        var up = kstParts(upMs);
+        var inv = Math.round(1000 / jpy);
+        el.rateSub.textContent = '1,000원 ≈ ¥' + inv + ' · 기준 ' + pad(up.mo) + '.' + pad(up.d) + ' ' + pad(up.h) + ':' + pad(up.mi) + ' KST · open.er-api.com';
+      })
+      .catch(function () {
+        el.rateMain.className = 'rate-main fail';
+        el.rateMain.textContent = '실시간 환율을 불러오지 못했어요';
+        el.rateSub.textContent = '네트워크 확인 후 1분 뒤 자동 재시도 · open.er-api.com';
+        rateRetry = setTimeout(loadRate, 60000);
+      });
+  }
+  loadRate();
+  setInterval(loadRate, 30 * 60 * 1000);
+
+  // ---------- Osaka weather (open-meteo) ----------
+  var WMO = {
+    0: ['☀️', '맑음'], 1: ['🌤️', '대체로 맑음'], 2: ['⛅', '구름 조금'], 3: ['☁️', '흐림'],
+    45: ['🌫️', '안개'], 48: ['🌫️', '안개'],
+    51: ['🌦️', '약한 이슬비'], 53: ['🌦️', '이슬비'], 55: ['🌦️', '진한 이슬비'],
+    56: ['🌧️', '어는 이슬비'], 57: ['🌧️', '어는 이슬비'],
+    61: ['🌧️', '약한 비'], 63: ['🌧️', '비'], 65: ['🌧️', '강한 비'],
+    66: ['🌧️', '어는 비'], 67: ['🌧️', '어는 비'],
+    71: ['❄️', '약한 눈'], 73: ['❄️', '눈'], 75: ['❄️', '강한 눈'], 77: ['❄️', '싸락눈'],
+    80: ['🌦️', '약한 소나기'], 81: ['🌦️', '소나기'], 82: ['⛈️', '강한 소나기'],
+    85: ['❄️', '눈 소나기'], 86: ['❄️', '강한 눈 소나기'],
+    95: ['⛈️', '천둥번개'], 96: ['⛈️', '천둥번개 · 우박'], 99: ['⛈️', '천둥번개 · 우박']
+  };
+  var WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=34.6937&longitude=135.5023&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FTokyo';
+  var wxRetry = null;
+  function loadWeather() {
+    if (wxRetry) { clearTimeout(wxRetry); wxRetry = null; }
+    fetch(WX_URL, { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (d) {
+        if (!d || !d.current) throw new Error('bad payload');
+        var c = d.current;
+        var w = WMO[c.weather_code] || ['🌡️', '날씨 코드 ' + c.weather_code];
+        var t = Number(c.temperature_2m);
+        var feels = Number(c.apparent_temperature);
+        el.wxMain.className = 'weather-main';
+        el.wxMain.innerHTML = '<span class="emo">' + w[0] + '</span><span>' + t.toFixed(1) + '<span class="deg">°C</span></span>';
+        el.wxSub.textContent = '체감 ' + feels.toFixed(1) + '° · 습도 ' + Math.round(Number(c.relative_humidity_2m)) + '% · ' + w[1];
+        if (d.daily && d.daily.temperature_2m_max && d.daily.temperature_2m_min) {
+          var hi = Math.round(Number(d.daily.temperature_2m_max[0]));
+          var lo = Math.round(Number(d.daily.temperature_2m_min[0]));
+          var p = kstParts(Date.parse(c.time + '+09:00'));
+          el.wxDaily.textContent = '오늘 최고 ' + hi + '° / 최저 ' + lo + '° · 관측 ' + pad(p.h) + ':' + pad(p.mi) + ' JST';
+        } else {
+          el.wxDaily.textContent = '';
+        }
+      })
+      .catch(function () {
+        el.wxMain.className = 'weather-main fail';
+        el.wxMain.textContent = '실시간 날씨를 불러오지 못했어요';
+        el.wxSub.textContent = '네트워크 확인 후 1분 뒤 자동 재시도 · open-meteo.com';
+        el.wxDaily.textContent = '';
+        wxRetry = setTimeout(loadWeather, 60000);
+      });
+  }
+  loadWeather();
+  setInterval(loadWeather, 10 * 60 * 1000);
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'r' || e.key === 'R') { loadRate(); loadWeather(); }
+  });
+})();
+</script>
+</body>
+</html>
