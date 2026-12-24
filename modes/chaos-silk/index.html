@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌀 끝없는 3D 카오스 아트 · Chaos Silk</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000;
+    color: #e2e8f0;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK KR", monospace;
+    user-select: none; -webkit-user-select: none;
+    cursor: default;
+  }
+  #silk { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .hud-top {
+    position: fixed; left: clamp(14px, 1.8vw, 28px); top: clamp(11px, 1.7vh, 20px); z-index: 5;
+    pointer-events: none;
+  }
+  .fname {
+    font-size: clamp(9px, 0.82vw, 14px); font-weight: 700; letter-spacing: 0.26em;
+    color: rgba(226, 232, 240, 0.62); white-space: nowrap;
+  }
+  .fsub {
+    margin-top: 4px;
+    font-size: clamp(8px, 0.62vw, 10.5px); letter-spacing: 0.22em;
+    color: rgba(148, 163, 184, 0.42); white-space: nowrap;
+  }
+  .fsub b { font-weight: 700; color: rgba(203, 213, 225, 0.52); }
+  .prog {
+    margin-top: 7px; width: clamp(56px, 5.4vw, 92px); height: 2px;
+    background: rgba(148, 163, 184, 0.14); border-radius: 2px; overflow: hidden;
+  }
+  .prog i { display: block; height: 100%; width: 0%; background: rgba(226, 232, 240, 0.55); border-radius: 2px; }
+  .paused {
+    display: none; margin-top: 8px;
+    font-size: clamp(8px, 0.66vw, 11px); font-weight: 700; letter-spacing: 0.22em;
+    color: rgba(253, 224, 71, 0.78);
+  }
+  body.paused .paused { display: block; }
+  body.paused .prog { opacity: 0.3; }
+
+  .hint {
+    position: fixed; right: clamp(14px, 1.8vw, 28px); z-index: 5; pointer-events: none;
+    bottom: clamp(56px, 5.2vw, 84px);
+    font-size: clamp(8px, 0.64vw, 10.5px); letter-spacing: 0.2em;
+    color: rgba(148, 163, 184, 0.30); white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="silk"></canvas>
+
+<div class="hud-top">
+  <div class="fname" id="fname">LORENZ ATTRACTOR</div>
+  <div class="fsub"><b id="palname">AURORA</b> · <span id="cidx">01 / 06</span></div>
+  <div class="prog"><i id="prog"></i></div>
+  <div class="paused">❚❚ PAUSED</div>
+</div>
+<div class="hint">← → NEXT &nbsp;·&nbsp; SPACE PAUSE</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('silk');
+  var ctx = canvas.getContext('2d');
+  var fnameEl = document.getElementById('fname');
+  var palNameEl = document.getElementById('palname');
+  var cidxEl = document.getElementById('cidx');
+  var progEl = document.getElementById('prog');
+
+  var TAU = Math.PI * 2;
+  var FRAME_MS = 1000 / 38;   // ~38fps cap
+  var DPR_MAX = 1.5;
+  var CYCLE_SEC = 30;
+  var SWITCH_FADE = 1.0;      // seconds of fast dissolve on switch
+  var NP = 30;                // strands per attractor
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  /* ================= attractors ================= */
+  var ATTRACTORS = [
+    {
+      name: 'LORENZ ATTRACTOR',
+      center: [0, 0, 25], unit: 33, stride: 110, order: [0, 1, 2],
+      dt: 0.0046, steps: 2, rotSpeed: 0.15,
+      seed: function () { return [0.1, 0, 20]; },
+      bound: 90,
+      f: function (x, y, z, o) {
+        o[0] = 10 * (y - x);
+        o[1] = x * (28 - z) - y;
+        o[2] = x * y - (8 / 3) * z;
+      }
+    },
+    {
+      name: 'AIZAWA ATTRACTOR',
+      center: [0, 0.74, 0], unit: 1.55, stride: 240, order: [0, 2, 1],
+      dt: 0.0060, steps: 2, rotSpeed: 0.14,
+      seed: function () { return [0.1, 0, 0.6]; },
+      bound: 12,
+      f: function (x, y, z, o) {
+        o[0] = (z - 0.7) * x - 3.5 * y;
+        o[1] = 3.5 * x + (z - 0.7) * y;
+        o[2] = 0.6 + 0.95 * z - z * z * z / 3 - (x * x + y * y) * (1 + 0.25 * z) + 0.1 * z * x * x * x;
+      }
+    },
+    {
+      name: 'HALVORSEN ATTRACTOR',
+      center: [-2.9, -2.9, -2.9], unit: 13, stride: 210, order: [0, 1, 2],
+      dt: 0.0045, steps: 2, rotSpeed: 0.14,
+      seed: function () { return [1, 0, 0]; },
+      bound: 60,
+      f: function (x, y, z, o) {
+        var a = 1.89;
+        o[0] = -a * x - 4 * y - 4 * z - y * y;
+        o[1] = -a * y - 4 * z - 4 * x - z * z;
+        o[2] = -a * z - 4 * x - 4 * y - x * x;
+      }
+    }
+  ];
+
+  /* ================= combos (attractor x palette) ================= */
+  var COMBOS = [
+    { a: 0, pal: 'AURORA', colors: [[0, 240, 255], [123, 92, 255], [255, 62, 165]] },
+    { a: 1, pal: 'SOLAR FLARE', colors: [[255, 226, 89], [255, 138, 0], [255, 45, 111]] },
+    { a: 2, pal: 'OCEANIC', colors: [[0, 229, 195], [42, 123, 255], [155, 255, 207]] },
+    { a: 0, pal: 'MAGMA', colors: [[255, 61, 0], [255, 157, 0], [255, 233, 168]] },
+    { a: 1, pal: 'NEON JUNGLE', colors: [[163, 255, 18], [0, 229, 138], [0, 208, 255]] },
+    { a: 2, pal: 'ULTRAVIOLET', colors: [[157, 78, 221], [255, 77, 210], [155, 246, 255]] }
+  ];
+
+  var LUTN = 48;
+  function buildLut(colors) {
+    var lut = new Uint8Array(LUTN * 3);
+    for (var i = 0; i < LUTN; i++) {
+      var u = i / (LUTN - 1);
+      var c;
+      if (u < 0.5) {
+        var t = u / 0.5;
+        c = [colors[0][0] + (colors[1][0] - colors[0][0]) * t, colors[0][1] + (colors[1][1] - colors[0][1]) * t, colors[0][2] + (colors[1][2] - colors[0][2]) * t];
+      } else {
+        var t2 = (u - 0.5) / 0.5;
+        c = [colors[2][0] + (colors[1][0] - colors[2][0]) * (1 - t2), colors[2][1] + (colors[1][1] - colors[2][1]) * (1 - t2), colors[2][2] + (colors[1][2] - colors[2][2]) * (1 - t2)];
+      }
+      lut[i * 3] = c[0]; lut[i * 3 + 1] = c[1]; lut[i * 3 + 2] = c[2];
+    }
+    return lut;
+  }
+
+  /* ================= state ================= */
+  var W = 0, H = 0, S = 0, DPR = 1, cx = 0, cy = 0;
+  var comboIdx = 0;
+  var curA = null, lut = null;
+  var parts = [];
+  var ay = 0, ax = 0.35, tSim = 0;
+  var cycleT = 0, switchT = 0;
+  var paused = false;
+  var rafId = 0, lastTs = 0;
+  var cosY = 1, sinY = 0, cosX = 1, sinX = 0, camD = 1, pxPerUnit = 1;
+
+  var K1 = [0, 0, 0], K2 = [0, 0, 0];
+
+  /* one midpoint step, mutates p (array of 3 numbers) */
+  function step(p, a, h) {
+    a.f(p[0], p[1], p[2], K1);
+    a.f(p[0] + K1[0] * h * 0.5, p[1] + K1[1] * h * 0.5, p[2] + K1[2] * h * 0.5, K2);
+    p[0] += K2[0] * h; p[1] += K2[1] * h; p[2] += K2[2] * h;
+  }
+
+  function inBounds(p, a) {
+    return isFinite(p[0]) && isFinite(p[1]) && isFinite(p[2]) &&
+      Math.abs(p[0]) < a.bound && Math.abs(p[1]) < a.bound && Math.abs(p[2]) < a.bound;
+  }
+
+  function initParticles() {
+    if (!curA) return;
+    var a = curA, h = a.dt;
+    parts = [];
+    var p = a.seed();
+    for (var w = 0; w < 800; w++) {
+      step(p, a, h);
+      if (!inBounds(p, a)) { p = a.seed(); w = 0; }
+    }
+    for (var i = 0; i < NP; i++) {
+      var n = i * a.stride + Math.floor(Math.random() * a.stride * 0.8);
+      for (var k = 0; k < n; k++) {
+        step(p, a, h);
+        if (!inBounds(p, a)) { p = a.seed(); k = 0; }
+      }
+      parts.push({ p: [p[0], p[1], p[2]], sx: NaN, sy: NaN, tint: (i + Math.random() * 0.5) / NP });
+    }
+  }
+
+  function setCombo(idx, quiet) {
+    comboIdx = ((idx % COMBOS.length) + COMBOS.length) % COMBOS.length;
+    var c = COMBOS[comboIdx];
+    curA = ATTRACTORS[c.a];
+    lut = buildLut(c.colors);
+    ay = (comboIdx * 1.37) % TAU;
+    initParticles();
+    cycleT = 0;
+    switchT = quiet ? SWITCH_FADE : 0;
+    fnameEl.textContent = curA.name;
+    palNameEl.textContent = c.pal;
+    var n = comboIdx + 1;
+    cidxEl.textContent = (n < 10 ? '0' : '') + n + ' / 0' + COMBOS.length;
+  }
+
+  function updateProjection() {
+    cosY = Math.cos(ay); sinY = Math.sin(ay);
+    cosX = Math.cos(ax); sinX = Math.sin(ax);
+    camD = S * 1.55;
+    pxPerUnit = S * 0.47 / curA.unit;
+  }
+
+  var OUT = [0, 0, 0];
+  function project(p) {
+    var a = curA, o = a.order;
+    var x = (p[o[0]] - a.center[0]) * pxPerUnit;
+    var y = (p[o[1]] - a.center[1]) * pxPerUnit;
+    var z = (p[o[2]] - a.center[2]) * pxPerUnit;
+    var x1 = x * cosY + z * sinY;
+    var z1 = -x * sinY + z * cosY;
+    var y2 = y * cosX - z1 * sinX;
+    var z2 = y * sinX + z1 * cosX;
+    var persp = camD / (camD + z2);
+    OUT[0] = cx + x1 * persp; OUT[1] = cy + y2 * persp; OUT[2] = persp;
+    return OUT;
+  }
+
+  /* ================= frame ================= */
+  var pathX = new Float32Array(NP * 8), pathY = new Float32Array(NP * 8); // reused per particle
+
+  function stepAndDraw(dt) {
+    var a = curA;
+    var h = a.dt;
+
+    // fade previous frame (source-over black) -> silk ghost trails
+    var fading = switchT < SWITCH_FADE;
+    var fade = fading ? (0.035 + 0.11 * (1 - switchT / SWITCH_FADE)) : 0.021;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0,0,0,' + fade.toFixed(4) + ')';
+    ctx.fillRect(0, 0, W, H);
+
+    ay += dt * a.rotSpeed;
+    ax = 0.30 + 0.24 * Math.sin(tSim * 0.10 + 0.5);
+    updateProjection();
+
+    var drawAlpha = fading ? Math.min(1, switchT / (SWITCH_FADE * 0.5)) : 1;
+    var maxJump = S * 0.16;
+    var baseW = Math.max(1.0, S * 0.0024);
+    var colorShift = tSim * 0.03;
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (var i = 0; i < parts.length; i++) {
+      var pt = parts[i];
+      var p = pt.p;
+      var n = 0;
+      var firstX = pt.sx, firstY = pt.sy;
+      if (isFinite(firstX)) { pathX[0] = firstX; pathY[0] = firstY; n = 1; }
+      for (var s = 0; s < a.steps; s++) {
+        step(p, a, h);
+        if (!inBounds(p, a)) {
+          var np = a.seed();
+          for (var w = 0; w < 400; w++) { step(np, a, h); if (!inBounds(np, a)) { np = a.seed(); w = 0; } }
+          p[0] = np[0]; p[1] = np[1]; p[2] = np[2];
+          n = 0; break;
+        }
+        var pr = project(p);
+        var px = pr[0], py = pr[1];
+        if (n > 0) {
+          var ddx = px - pathX[n - 1], ddy = py - pathY[n - 1];
+          if (ddx * ddx + ddy * ddy > maxJump * maxJump) n = 0;
+        }
+        if (n < pathX.length) { pathX[n] = px; pathY[n] = py; n++; }
+      }
+      if (n > 0) { pt.sx = pathX[n - 1]; pt.sy = pathY[n - 1]; } else { pt.sx = NaN; pt.sy = NaN; }
+      if (n < 2) continue;
+
+      var ci = Math.floor((((pt.tint + colorShift) % 1) + 1) % 1 * (LUTN - 1));
+      var r = lut[ci * 3], g = lut[ci * 3 + 1], b = lut[ci * 3 + 2];
+
+      // soft glow pass
+      ctx.strokeStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (0.085 * drawAlpha).toFixed(3) + ')';
+      ctx.lineWidth = baseW * 4.6;
+      ctx.beginPath();
+      ctx.moveTo(pathX[0], pathY[0]);
+      for (var q = 1; q < n; q++) ctx.lineTo(pathX[q], pathY[q]);
+      ctx.stroke();
+
+      // bright core pass
+      ctx.strokeStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (0.34 * drawAlpha).toFixed(3) + ')';
+      ctx.lineWidth = baseW * 1.15;
+      ctx.beginPath();
+      ctx.moveTo(pathX[0], pathY[0]);
+      for (q = 1; q < n; q++) ctx.lineTo(pathX[q], pathY[q]);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+    S = Math.min(W, H);
+    cx = W / 2; cy = H / 2;
+    initParticles();
+    if (curA) updateProjection();
+  }
+
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+    if (!lastTs) lastTs = ts;
+    var dt = (ts - lastTs) / 1000;
+    if (ts - lastTs < FRAME_MS) return;
+    lastTs = ts;
+    dt = Math.min(dt, 0.06);
+    if (paused) return;
+
+    tSim += dt;
+    cycleT += dt;
+    switchT += dt;
+    if (cycleT >= CYCLE_SEC) setCombo(comboIdx + 1);
+
+    stepAndDraw(dt);
+
+    var pr = Math.min(1, cycleT / CYCLE_SEC);
+    progEl.style.width = (pr * 100).toFixed(1) + '%';
+  }
+
+  /* ================= input ================= */
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight') { setCombo(comboIdx + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { setCombo(comboIdx - 1); e.preventDefault(); }
+    else if (e.key === ' ' || e.code === 'Space') {
+      paused = !paused;
+      document.body.classList.toggle('paused', paused);
+      e.preventDefault();
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+    }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    } else if (!rafId) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(loop);
+    }
+  });
+  window.addEventListener('resize', resize);
+
+  /* ================= init ================= */
+  resize();
+  setCombo(0, true);
+  updateProjection();
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, W, H);
+  rafId = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🔥 심야 벽난로 · Midnight Hearth</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000;
+    color: #f3e2cf;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none;
+    cursor: default;
+  }
+  #fire { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: clamp(16px, 2.2vw, 34px); top: clamp(12px, 2vh, 24px); z-index: 5;
+    display: flex; align-items: center; gap: 8px;
+    font-size: clamp(11px, 0.95vw, 16px); font-weight: 700; letter-spacing: 0.22em;
+    color: rgba(253, 186, 116, 0.42);
+    text-shadow: 0 0 14px rgba(249, 115, 22, 0.35);
+    pointer-events: none;
+  }
+  .ui-title .ico { font-size: 1.05em; letter-spacing: 0; opacity: 0.8; }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    padding: 0 clamp(16px, 2.4vw, 38px) clamp(56px, 5.2vw, 84px);
+    display: flex; justify-content: center;
+    pointer-events: none;
+  }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.8vh, 9px) clamp(10px, 1.1vw, 18px);
+    border-radius: 999px;
+    background: rgba(16, 8, 4, 0.42);
+    border: 1px solid rgba(251, 146, 60, 0.16);
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 4px; cursor: pointer;
+    font-size: clamp(10px, 0.86vw, 15px); font-weight: 600;
+    color: rgba(214, 175, 142, 0.58); white-space: nowrap;
+    transition: color 0.3s ease;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.72em; font-weight: 700; letter-spacing: 0.04em;
+    border: 1px solid rgba(214, 175, 142, 0.34); border-radius: 4px;
+    padding: 0 4px; opacity: 0.7;
+  }
+  .chip.active { color: #ffe4c4; }
+  .chip.active i { border-color: rgba(253, 186, 116, 0.8); color: #ffd9a8; opacity: 1; }
+  .chip.sound i { border-color: rgba(253, 186, 116, 0.3); }
+  .chip.sound.on { color: #ffd9a8; }
+  .chip.sound.on i { border-color: rgba(253, 186, 116, 0.85); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(251, 146, 60, 0.18); margin: 0 2px; }
+</style>
+</head>
+<body>
+<canvas id="fire"></canvas>
+
+<div class="ui-title"><span class="ico">🔥</span>MIDNIGHT HEARTH</div>
+<div class="ui-bar">
+  <div class="chips" id="chips">
+    <span class="chip" data-l="0"><i>1</i>잔불</span>
+    <span class="chip active" data-l="1"><i>2</i>모닥불</span>
+    <span class="chip" data-l="2"><i>3</i>활활</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>SPACE</i><span id="soundTxt">🔇 소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('fire');
+  var ctx = canvas.getContext('2d');
+  var levelChips = Array.prototype.slice.call(document.querySelectorAll('.chip[data-l]'));
+  var soundChip = document.getElementById('soundChip');
+  var soundTxt = document.getElementById('soundTxt');
+
+  var TAU = Math.PI * 2;
+  var FRAME_MS = 1000 / 36; // ~36fps cap
+  var DPR_MAX = 1.5;
+
+  /* levels: 잔불 / 모닥불 / 활활 */
+  var LEVELS = [
+    { name: '잔불', hMul: 0.62, wMul: 0.84, glow: 0.58, sparkRate: 6, crackle: 4, roar: 0.065, lp: 280 },
+    { name: '모닥불', hMul: 0.88, wMul: 1.00, glow: 0.88, sparkRate: 16, crackle: 10, roar: 0.10, lp: 340 },
+    { name: '활활', hMul: 1.12, wMul: 1.14, glow: 1.12, sparkRate: 32, crackle: 18, roar: 0.145, lp: 430 }
+  ];
+  var levelIdx = 1;
+  var lvTarget = LEVELS[1];
+  var curLv = { hMul: 0.88, wMul: 1.0, glow: 0.88, sparkRate: 16, crackle: 10, roar: 0.10, lp: 340 };
+
+  /* ================= geometry / scene ================= */
+  var W = 0, H = 0, DPR = 1, S = 1;
+  var cx = 0, baseY = 0, flameW = 0;
+  var logs = [], coals = [], sparks = [], tongues = [];
+  var sparkAcc = 0;
+  var sprite = null;
+
+  function makeSprite() {
+    var s = document.createElement('canvas');
+    s.width = 32; s.height = 32;
+    var g = s.getContext('2d');
+    var gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255, 246, 214, 1)');
+    gr.addColorStop(0.22, 'rgba(255, 206, 120, 0.92)');
+    gr.addColorStop(0.5, 'rgba(255, 132, 40, 0.42)');
+    gr.addColorStop(1, 'rgba(255, 90, 10, 0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 32, 32);
+    sprite = s;
+  }
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  function makeTongue(layer, bxFrac, hFrac, wFrac, ampFrac) {
+    return {
+      layer: layer,
+      bx: cx + bxFrac * flameW,
+      h: H * hFrac,
+      w: flameW * wFrac,
+      amp: flameW * ampFrac,
+      ph: Math.random() * TAU,
+      sp: rnd(1.5, 2.5),
+      lean: rnd(-0.10, 0.10),
+      ph2: Math.random() * TAU,
+      sp2: rnd(2.2, 3.4)
+    };
+  }
+
+  function layout() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    S = H / 720;
+    cx = W / 2;
+    baseY = H * 0.80;
+    flameW = Math.min(W * 0.52, H * 0.95);
+
+    logs = [
+      { x: cx - 84 * S, y: baseY - 30 * S, ang: -0.235, len: 236 * S, th: 44 * S },
+      { x: cx + 86 * S, y: baseY - 24 * S, ang: 0.255, len: 224 * S, th: 41 * S },
+      { x: cx - 6 * S, y: baseY + 8 * S, ang: 0.03, len: 258 * S, th: 48 * S }
+    ];
+
+    coals = [];
+    for (var i = 0; i < 28; i++) {
+      coals.push({
+        dx: rnd(-0.58, 0.58) * flameW,
+        dy: rnd(-0.5, 1.1) * 26 * S + 16 * S,
+        r: rnd(1.7, 4.8) * S,
+        ph: Math.random() * TAU,
+        sp: rnd(1.4, 4.2)
+      });
+    }
+
+    // flame tongues: 3 layers (back -> mid -> core), stratified across the fire bed so the composition stays balanced
+    tongues = [];
+    var k, n;
+    n = 9; // back
+    for (k = 0; k < n; k++) {
+      var f = -0.46 + (k / (n - 1)) * 0.92 + rnd(-0.03, 0.03);
+      var tall = (k % 2 === 0);
+      tongues.push(makeTongue(0, f, tall ? rnd(0.36, 0.46) : rnd(0.26, 0.35), rnd(0.085, 0.125), rnd(0.035, 0.055)));
+    }
+    n = 7; // mid
+    for (k = 0; k < n; k++) {
+      var f2 = -0.36 + ((k + 0.5) / n) * 0.72 + rnd(-0.03, 0.03);
+      var tall2 = (k % 2 === 1);
+      tongues.push(makeTongue(1, f2, tall2 ? rnd(0.26, 0.34) : rnd(0.18, 0.25), rnd(0.06, 0.095), rnd(0.03, 0.05)));
+    }
+    n = 6; // core
+    for (k = 0; k < n; k++) {
+      var f3 = -0.26 + ((k + 0.5) / n) * 0.52 + rnd(-0.02, 0.02);
+      tongues.push(makeTongue(2, f3, rnd(0.11, 0.215), rnd(0.04, 0.065), rnd(0.02, 0.04)));
+    }
+    tongues.sort(function (a, b) { return a.layer - b.layer; });
+
+    sparks = [];
+    sparkAcc = 0;
+  }
+
+  /* ================= drawing ================= */
+  function flicker(t) {
+    return 0.84 + 0.09 * Math.sin(t * 6.1) + 0.055 * Math.sin(t * 11.3 + 1.3) + 0.04 * Math.sin(t * 17.7 + 0.5) + 0.03 * Math.sin(t * 27.1 + 2.2);
+  }
+
+  function drawGlow(t, fl) {
+    var gl = curLv.glow * fl;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // broad wall glow
+    ctx.save();
+    ctx.translate(cx, baseY - H * 0.15);
+    ctx.scale(1, 0.76);
+    var R = W * 0.56;
+    var g1 = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+    g1.addColorStop(0, 'rgba(255, 126, 36,' + (0.21 * gl).toFixed(3) + ')');
+    g1.addColorStop(0.28, 'rgba(255, 98, 22,' + (0.12 * gl).toFixed(3) + ')');
+    g1.addColorStop(0.62, 'rgba(190, 56, 10,' + (0.045 * gl).toFixed(3) + ')');
+    g1.addColorStop(1, 'rgba(120, 30, 6, 0)');
+    ctx.fillStyle = g1;
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    // hot core glow around the fire
+    var cr = Math.max(flameW * 0.86, 130);
+    var g2 = ctx.createRadialGradient(cx, baseY - H * 0.16, 0, cx, baseY - H * 0.16, cr);
+    g2.addColorStop(0, 'rgba(255, 154, 48,' + (0.26 * gl).toFixed(3) + ')');
+    g2.addColorStop(0.45, 'rgba(255, 106, 24,' + (0.10 * gl).toFixed(3) + ')');
+    g2.addColorStop(1, 'rgba(255, 80, 10, 0)');
+    ctx.fillStyle = g2;
+    ctx.beginPath(); ctx.arc(cx, baseY - H * 0.16, cr, 0, TAU); ctx.fill();
+
+    // floor / hearth glow
+    ctx.save();
+    ctx.translate(cx, baseY + 16 * S);
+    ctx.scale(1, 0.16);
+    var fr = flameW * 0.72;
+    var g3 = ctx.createRadialGradient(0, 0, 0, 0, 0, fr);
+    g3.addColorStop(0, 'rgba(255, 144, 46,' + (0.33 * gl).toFixed(3) + ')');
+    g3.addColorStop(0.5, 'rgba(230, 86, 16,' + (0.12 * gl).toFixed(3) + ')');
+    g3.addColorStop(1, 'rgba(160, 40, 6, 0)');
+    ctx.fillStyle = g3;
+    ctx.beginPath(); ctx.arc(0, 0, fr, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  /* layered flame tongues */
+  var LAYER_STOPS = [
+    [ // back: deep red-orange
+      [0, 255, 92, 18, 0.30], [0.35, 255, 70, 10, 0.28], [0.72, 214, 42, 6, 0.15], [1, 140, 20, 0, 0]
+    ],
+    [ // mid: amber
+      [0, 255, 176, 56, 0.36], [0.3, 255, 146, 36, 0.34], [0.66, 255, 88, 14, 0.18], [1, 200, 40, 0, 0]
+    ],
+    [ // core: gold -> white
+      [0, 255, 244, 204, 0.74], [0.24, 255, 218, 122, 0.68], [0.58, 255, 150, 46, 0.40], [1, 255, 90, 10, 0]
+    ]
+  ];
+  var LAYER_ALPHA = [1.0, 1.0, 1.0];
+
+  function drawFlames(t, fl) {
+    var hMul = curLv.hMul * (0.94 + 0.06 * fl);
+    var wMul = curLv.wMul;
+    var glow = curLv.glow;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < tongues.length; i++) {
+      var tg = tongues[i];
+      var ys = tg.sp, p = tg.ph;
+      var h = tg.h * hMul * (0.86 + 0.14 * Math.sin(t * ys + p) + 0.05 * Math.sin(t * ys * 2.3 + p * 1.7));
+      var w = tg.w * wMul * (0.94 + 0.06 * Math.sin(t * ys * 0.7 + p * 1.3));
+      var bx = tg.bx + Math.sin(t * 0.9 + p * 0.6) * tg.amp * 0.5;
+      var by = baseY + 14 * S;
+      var N = 16;
+      var lxs = [], lys = [], rxs = [];
+      for (var k = 0; k <= N; k++) {
+        var u = k / N;
+        var sway = Math.sin(u * 4.4 - t * ys * 1.45 + p) * tg.amp * Math.pow(u, 1.3)
+          + Math.sin(u * 8.2 + t * tg.sp2 + tg.ph2) * tg.amp * 0.34 * Math.pow(u, 1.9)
+          + tg.lean * h * u * u;
+        var x = bx + sway;
+        var y = by - h * u;
+        var hw = w * Math.pow(1 - u, 0.72) * (0.40 + 0.60 * Math.sin(Math.PI * Math.min(1, u * 1.45 + 0.2)));
+        if (u >= 1) hw = 0;
+        lxs.push(x - hw); lys.push(y); rxs.push(x + hw);
+      }
+      ctx.beginPath();
+      ctx.moveTo(lxs[0], lys[0]);
+      for (k = 1; k <= N; k++) ctx.lineTo(lxs[k], lys[k]);
+      for (k = N; k >= 0; k--) ctx.lineTo(rxs[k], lys[k]);
+      ctx.quadraticCurveTo(bx, by + w * 0.22, lxs[0], lys[0]);
+      ctx.closePath();
+
+      var st = LAYER_STOPS[tg.layer];
+      var g = ctx.createLinearGradient(0, by, 0, by - h);
+      for (k = 0; k < st.length; k++) {
+        var q = st[k];
+        var a = q[4] * glow * LAYER_ALPHA[tg.layer];
+        g.addColorStop(q[0], 'rgba(' + q[1] + ',' + q[2] + ',' + q[3] + ',' + Math.min(1, a).toFixed(3) + ')');
+      }
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawCoals(t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < coals.length; i++) {
+      var c = coals[i];
+      var a = 0.30 + 0.44 * (0.5 + 0.5 * Math.sin(t * c.sp + c.ph)) * curLv.glow;
+      var s = c.r * 2.6;
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.drawImage(sprite, cx + c.dx - s, baseY + c.dy - s, s * 2, s * 2);
+    }
+    ctx.restore();
+  }
+
+  function roundRectPath(g, x, y, w, h, r) {
+    g.beginPath();
+    if (g.roundRect) { g.roundRect(x, y, w, h, r); return; }
+    g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+  }
+
+  function drawLogs(t, fl) {
+    var gl = curLv.glow * fl;
+    for (var i = 0; i < logs.length; i++) {
+      var L = logs[i];
+      ctx.save();
+      ctx.translate(L.x, L.y);
+      ctx.rotate(L.ang);
+      var hw = L.len / 2, hh = L.th / 2, r = L.th * 0.42;
+
+      // silhouette with warm underside (lit from embers below)
+      roundRectPath(ctx, -hw, -hh, L.len, L.th, r);
+      var grad = ctx.createLinearGradient(0, -hh, 0, hh);
+      grad.addColorStop(0, 'rgba(34, 19, 12, 0.99)');
+      grad.addColorStop(0.40, 'rgba(58, 26, 13, 0.99)');
+      grad.addColorStop(0.78, 'rgba(136, 56, 18, 0.98)');
+      grad.addColorStop(1, 'rgba(226, 106, 34, 0.96)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // charred streaks
+      for (var pch = 0; pch < 5; pch++) {
+        var pxp = -hw + L.len * (0.12 + pch * 0.18 + (i * 0.05));
+        var prx = L.len * (0.09 + 0.04 * ((pch + i) % 3));
+        var pry = hh * (0.16 + 0.08 * ((pch * 2 + i) % 2));
+        ctx.fillStyle = 'rgba(12, 6, 4, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(pxp, -hh * 0.35 + Math.sin(pch * 1.7 + i) * hh * 0.25, prx, pry, 0.06 * Math.sin(pch + i), 0, TAU);
+        ctx.fill();
+      }
+
+      // cut ends (ellipse faces)
+      for (var e2 = 0; e2 < 2; e2++) {
+        var ex = e2 === 0 ? -hw + 1 : hw - 1;
+        ctx.fillStyle = '#2c160d';
+        ctx.beginPath(); ctx.ellipse(ex, 0, hh * 0.42, hh * 0.96, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(178, 86, 34, 0.52)';
+        ctx.lineWidth = Math.max(1, 1.3 * S);
+        ctx.beginPath(); ctx.ellipse(ex, 0, hh * 0.42, hh * 0.96, 0, 0, TAU); ctx.stroke();
+        ctx.strokeStyle = 'rgba(130, 66, 30, 0.36)';
+        ctx.beginPath(); ctx.ellipse(ex, 0, hh * 0.22, hh * 0.52, 0, 0, TAU); ctx.stroke();
+      }
+
+      // bark strokes
+      ctx.strokeStyle = 'rgba(8, 4, 3, 0.55)';
+      ctx.lineWidth = Math.max(1, 1.6 * S);
+      ctx.lineCap = 'round';
+      for (var k = 0; k < 5; k++) {
+        var yy = -hh + (k + 0.5) / 5 * L.th;
+        var x1 = -hw + L.len * (0.08 + 0.1 * k);
+        var x2 = x1 + L.len * (0.16 + 0.04 * ((k * 7 + i * 3) % 5));
+        ctx.beginPath();
+        ctx.moveTo(x1, yy + Math.sin(k * 2.1 + i) * 2);
+        ctx.lineTo(x2, yy + Math.cos(k * 1.7 + i) * 2);
+        ctx.stroke();
+      }
+
+      // top rim light (flames licking the upper bark)
+      ctx.strokeStyle = 'rgba(255, 172, 82, ' + (0.32 * gl).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1, 1.6 * S);
+      ctx.beginPath();
+      ctx.moveTo(-hw + r, -hh + 0.8);
+      ctx.lineTo(hw - r, -hh + 0.8);
+      ctx.stroke();
+
+      // glowing ember cracks (bottom side)
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var c = 0; c < 3; c++) {
+        var cxp = -hw + L.len * (0.2 + 0.28 * c);
+        var cy = hh * (0.15 + 0.15 * ((c + i) % 3));
+        var cw = L.len * (0.12 + 0.05 * ((c * 3 + i) % 3));
+        var pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * (2.2 + c * 0.7 + i) + c * 1.9 + i));
+        ctx.strokeStyle = 'rgba(255, 154, 58,' + (0.55 * pulse * fl).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.2, 2.2 * S);
+        ctx.beginPath();
+        ctx.moveTo(cxp, cy);
+        ctx.quadraticCurveTo(cxp + cw * 0.5, cy + Math.sin(t * 1.3 + c) * 1.6, cxp + cw, cy - 1);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+  }
+
+  function spawnSpark() {
+    var spread = flameW * (0.5 + curLv.wMul * 0.25);
+    var x = cx + (Math.random() - 0.5) * spread;
+    var y = baseY - Math.pow(Math.random(), 1.25) * H * 0.34 * curLv.hMul - 8;
+    sparks.push({
+      x: x, y: y,
+      vx: (Math.random() - 0.5) * 26,
+      vy: -(40 + Math.random() * 92) * (0.82 + curLv.glow * 0.26),
+      life: 0, max: 1.5 + Math.random() * 2.4,
+      size: 0.65 + Math.random() * 1.4,
+      ph: Math.random() * TAU,
+      wob: 6 + Math.random() * 16
+    });
+  }
+
+  function updateSparks(dt, t) {
+    sparkAcc += curLv.sparkRate * dt;
+    while (sparkAcc >= 1) {
+      sparkAcc -= 1;
+      if (sparks.length < 110) spawnSpark();
+    }
+    for (var i = sparks.length - 1; i >= 0; i--) {
+      var s = sparks[i];
+      s.life += dt;
+      if (s.life >= s.max) { sparks.splice(i, 1); continue; }
+      s.vx += Math.sin(t * 2.3 + s.ph) * s.wob * dt + Math.sin(t * 0.7) * 8 * dt;
+      s.vy += -8 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+    }
+  }
+
+  function drawSparks(t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < sparks.length; i++) {
+      var s = sparks[i];
+      var lt = s.life / s.max;
+      var a = Math.min(1, s.life / 0.12) * Math.pow(1 - lt, 1.15) * (0.62 + 0.38 * Math.sin(s.life * 19 + s.ph));
+      a *= curLv.glow;
+      if (a <= 0.01) continue;
+      var sz = s.size * (2.9 - lt * 1.0);
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.drawImage(sprite, s.x - sz, s.y - sz, sz * 2, sz * 2);
+    }
+    ctx.restore();
+  }
+
+  /* ================= audio (WebAudio, default OFF) ================= */
+  var AC = null, master = null, roarGain = null, roarLp = null, hissGain = null, noiseBuf = null;
+  var soundOn = false;
+  var crackleAcc = 0, crackleTick = null;
+
+  function initAudio() {
+    if (AC) return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    AC = new Ctx();
+    master = AC.createGain();
+    master.gain.value = 0;
+    master.connect(AC.destination);
+
+    var sr = AC.sampleRate, len = Math.floor(sr * 3);
+    noiseBuf = AC.createBuffer(1, len, sr);
+    var d = noiseBuf.getChannelData(0);
+    var b0 = 0, b1 = 0, b2 = 0;
+    for (var i = 0; i < len; i++) {
+      var w = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + w * 0.099046;
+      b1 = 0.963 * b1 + w * 0.2965164;
+      b2 = 0.57 * b2 + w * 1.0526913;
+      d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.235;
+    }
+
+    // low fire roar
+    var src = AC.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true;
+    roarLp = AC.createBiquadFilter();
+    roarLp.type = 'lowpass'; roarLp.frequency.value = curLv.lp; roarLp.Q.value = 0.5;
+    roarGain = AC.createGain();
+    roarGain.gain.value = curLv.roar;
+    src.connect(roarLp); roarLp.connect(roarGain); roarGain.connect(master);
+    src.start();
+
+    // soft mid hiss (flames breathing)
+    var src2 = AC.createBufferSource();
+    src2.buffer = noiseBuf; src2.loop = true;
+    var bp = AC.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 720; bp.Q.value = 0.55;
+    hissGain = AC.createGain();
+    hissGain.gain.value = curLv.roar * 0.28;
+    src2.connect(bp); bp.connect(hissGain); hissGain.connect(master);
+    src2.start();
+
+    // slow breathing LFO on the roar
+    var lfo = AC.createOscillator();
+    lfo.frequency.value = 0.19;
+    var lfoGain = AC.createGain();
+    lfoGain.gain.value = curLv.roar * 0.30;
+    lfo.connect(lfoGain); lfoGain.connect(roarGain.gain);
+    lfo.start();
+
+    if (crackleTick) clearInterval(crackleTick);
+    crackleTick = setInterval(crackleScheduler, 55);
+  }
+
+  function playCrackle() {
+    if (!AC || !soundOn) return;
+    var now = AC.currentTime;
+    var dur = 0.012 + Math.random() * 0.05;
+    var src = AC.createBufferSource();
+    src.buffer = noiseBuf;
+    var f = AC.createBiquadFilter();
+    f.type = Math.random() < 0.3 ? 'lowpass' : 'bandpass';
+    f.frequency.value = f.type === 'lowpass' ? 220 + Math.random() * 260 : 880 + Math.random() * 3600;
+    f.Q.value = 0.8 + Math.random() * 2.4;
+    var g = AC.createGain();
+    var amp = (0.05 + Math.random() * 0.22) * (0.55 + curLv.glow * 0.55);
+    g.gain.setValueAtTime(amp, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(now, Math.random() * 2.5, dur + 0.02);
+  }
+
+  function crackleScheduler() {
+    if (!soundOn) return;
+    crackleAcc += curLv.crackle * 0.055;
+    while (crackleAcc >= 1) {
+      crackleAcc -= 1;
+      playCrackle();
+    }
+  }
+
+  function setSound(on) {
+    initAudio();
+    if (!AC) return;
+    soundOn = on;
+    if (on) {
+      if (AC.state === 'suspended') AC.resume();
+      var t0 = AC.currentTime;
+      master.gain.cancelScheduledValues(t0);
+      master.gain.setValueAtTime(master.gain.value, t0);
+      master.gain.linearRampToValueAtTime(0.9, t0 + 0.45);
+    } else {
+      var t1 = AC.currentTime;
+      master.gain.cancelScheduledValues(t1);
+      master.gain.setValueAtTime(master.gain.value, t1);
+      master.gain.linearRampToValueAtTime(0.0001, t1 + 0.3);
+    }
+    soundChip.classList.toggle('on', on);
+    soundTxt.textContent = on ? '🔊 소리 ON' : '🔇 소리 OFF';
+  }
+
+  function applyAudioLevel() {
+    if (!AC || !soundOn) return;
+    var now = AC.currentTime;
+    roarGain.gain.setTargetAtTime(curLv.roar, now, 0.4);
+    hissGain.gain.setTargetAtTime(curLv.roar * 0.28, now, 0.4);
+    roarLp.frequency.setTargetAtTime(curLv.lp, now, 0.4);
+  }
+
+  /* ================= input ================= */
+  function setLevel(i) {
+    i = ((i % LEVELS.length) + LEVELS.length) % LEVELS.length;
+    levelIdx = i;
+    lvTarget = LEVELS[i];
+    levelChips.forEach(function (c) { c.classList.toggle('active', Number(c.dataset.l) === i); });
+  }
+  levelChips.forEach(function (c) {
+    c.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setLevel(Number(c.dataset.l));
+    });
+  });
+  soundChip.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setSound(!soundOn);
+  });
+  window.addEventListener('keydown', function (e) {
+    if (e.key === '1') setLevel(0);
+    else if (e.key === '2') setLevel(1);
+    else if (e.key === '3') setLevel(2);
+    else if (e.key === 'ArrowLeft') { setLevel(levelIdx - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setLevel(levelIdx + 1); e.preventDefault(); }
+    else if (e.key === ' ' || e.code === 'Space' || e.key === 'm' || e.key === 'M') {
+      setSound(!soundOn); e.preventDefault();
+    }
+  });
+  window.addEventListener('pointerdown', function () { setSound(!soundOn); });
+
+  /* ================= loop ================= */
+  var lastTs = 0, rafId = 0, tSim = 0;
+  function lerp(a, b, k) { return a + (b - a) * k; }
+
+  function render(t, fl) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+
+    drawGlow(t, fl);
+    drawFlames(t, fl);
+    drawCoals(t);
+    drawLogs(t, fl);
+    drawSparks(t);
+  }
+
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+    if (!lastTs) lastTs = ts;
+    var dt = (ts - lastTs) / 1000;
+    if (ts - lastTs < FRAME_MS) return;
+    lastTs = ts;
+    dt = Math.min(dt, 0.06);
+    tSim += dt;
+
+    curLv.hMul = lerp(curLv.hMul, lvTarget.hMul, 0.06);
+    curLv.wMul = lerp(curLv.wMul, lvTarget.wMul, 0.06);
+    curLv.glow = lerp(curLv.glow, lvTarget.glow, 0.06);
+    curLv.sparkRate = lvTarget.sparkRate;
+    curLv.crackle = lvTarget.crackle;
+    curLv.lp = lerp(curLv.lp, lvTarget.lp, 0.08);
+    curLv.roar = lerp(curLv.roar, lvTarget.roar, 0.08);
+    applyAudioLevel();
+
+    var fl = flicker(tSim);
+    updateSparks(dt, tSim);
+    render(tSim, fl);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    } else if (!rafId) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(loop);
+    }
+  });
+  window.addEventListener('resize', function () { layout(); });
+
+  /* ================= init ================= */
+  makeSprite();
+  layout();
+  setLevel(1);
+  rafId = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🪼 심해 발광 해파리 · Deep Sea Jelly</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none;
+    cursor: default;
+  }
+  #sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui {
+    position: fixed; inset: 0; z-index: 5; pointer-events: none;
+    opacity: 1; transition: opacity 1.1s ease;
+  }
+  .ui.hide { opacity: 0; }
+  .ui-title {
+    position: absolute; left: clamp(16px, 2.2vw, 34px); top: clamp(12px, 2vh, 24px);
+    display: flex; align-items: center; gap: 8px;
+    font-size: clamp(11px, 0.95vw, 16px); font-weight: 700; letter-spacing: 0.22em;
+    color: rgba(165, 243, 252, 0.52);
+    text-shadow: 0 0 14px rgba(34, 211, 238, 0.35);
+  }
+  .ui-title .ico { font-size: 1.05em; letter-spacing: 0; opacity: 0.8; }
+
+  .ui-bar {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 0 clamp(16px, 2.4vw, 38px) clamp(56px, 5.2vw, 84px);
+    display: flex; justify-content: center;
+  }
+  .chips {
+    display: flex; align-items: center; gap: clamp(6px, 0.7vw, 12px);
+    padding: clamp(5px, 0.8vh, 9px) clamp(10px, 1.1vw, 18px);
+    border-radius: 999px;
+    background: rgba(6, 14, 24, 0.42);
+    border: 1px solid rgba(125, 211, 252, 0.14);
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 4px;
+    font-size: clamp(10px, 0.86vw, 15px); font-weight: 600;
+    color: rgba(148, 163, 184, 0.62); white-space: nowrap;
+    transition: color 0.3s ease;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.72em; font-weight: 700; letter-spacing: 0.04em;
+    border: 1px solid rgba(148, 163, 184, 0.34); border-radius: 4px;
+    padding: 0 4px; opacity: 0.7;
+  }
+  .chip .sw {
+    width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+    background: var(--c, #22d3ee); box-shadow: 0 0 8px var(--c, #22d3ee);
+    opacity: 0.5; transition: opacity 0.3s ease;
+  }
+  .chip.active { color: #e0f7ff; }
+  .chip.active i { border-color: rgba(165, 243, 252, 0.8); color: #bdf3ff; opacity: 1; }
+  .chip.active .sw { opacity: 1; }
+  .chip b { font-weight: 700; color: #cfefff; }
+  .sep { width: 1px; height: 14px; background: rgba(125, 211, 252, 0.16); margin: 0 2px; }
+</style>
+</head>
+<body>
+<canvas id="sea"></canvas>
+
+<div class="ui" id="ui">
+  <div class="ui-title"><span class="ico">🪼</span>DEEP SEA JELLY</div>
+  <div class="ui-bar">
+    <div class="chips">
+      <span class="chip" data-p="0"><i>1</i><span class="sw" style="--c:#22d3ee"></span>심해 시안</span>
+      <span class="chip" data-p="1"><i>2</i><span class="sw" style="--c:#34d399"></span>오로라</span>
+      <span class="chip" data-p="2"><i>3</i><span class="sw" style="--c:#fb7185"></span>코랄 핑크</span>
+      <span class="sep"></span>
+      <span class="chip" id="speedChip"><i>SPACE</i>속도&nbsp;<b id="speedName">보통</b></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('sea');
+  var ctx = canvas.getContext('2d');
+  var uiEl = document.getElementById('ui');
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.chip[data-p]'));
+  var speedName = document.getElementById('speedName');
+
+  var D2R = Math.PI / 180;
+  var TAU = Math.PI * 2;
+  var FRAME_MS = 1000 / 36;   // ~36fps cap
+  var DPR_MAX = 1.5;
+
+  /* ================= palettes ================= */
+  var PALETTES = [
+    { name: '심해 시안', colors: [[34, 211, 238], [56, 189, 248], [45, 212, 191], [125, 211, 252]] },
+    { name: '오로라', colors: [[52, 211, 153], [45, 212, 191], [163, 230, 53], [129, 140, 248]] },
+    { name: '코랄 핑크', colors: [[251, 113, 133], [244, 114, 182], [253, 164, 175], [192, 132, 252]] }
+  ];
+
+  var palIdx = 0;
+  // live interpolated palette
+  var curCol = PALETTES[0].colors.map(function (c) { return c.slice(); });
+  var fromCol = null, toCol = null, palMix = 1;
+
+  var speedSlow = false;
+  var speedMul = 1;
+
+  /* ================= rng ================= */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ================= state ================= */
+  var W = 0, H = 0, DPR = 1, S = 0;
+  var jellies = [];
+  var plankton = [];
+  var bubbles = [];
+  var bubbleTimer = 2;
+  var tSim = 0;
+  var lastTs = 0;
+  var rafId = 0;
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function rgba(c, a) { return 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + a.toFixed(3) + ')'; }
+  function mixWhite(c, k) { return [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k]; }
+  function tintCol(i) { return curCol[i % curCol.length]; }
+
+  /* ================= jellyfish ================= */
+  var SIZE_FRAC = [0.092, 0.060, 0.108, 0.048, 0.078, 0.055, 0.088];
+
+  function makeTentacle(j, u, len, rnd, isArm) {
+    var N = isArm ? 8 : 15;
+    var nodes = [];
+    for (var n = 0; n < N; n++) nodes.push({ x: j.x + u * j.R, y: j.y + n * (len / (N - 1)) });
+    return {
+      u: u, len: len, L: len / (N - 1), N: N, nodes: nodes,
+      w: (isArm ? 0.8 : 0.5) + rnd() * 0.6,
+      ph: rnd() * TAU,
+      spread: u * (isArm ? 0.10 : 0.42),
+      arm: !!isArm
+    };
+  }
+
+  function makeJelly(i, rnd) {
+    var R = S * SIZE_FRAC[i];
+    var j = {
+      x: W * (0.10 + 0.80 * (i + 0.5) / 7) + (rnd() - 0.5) * W * 0.08,
+      y: H * (0.12 + rnd() * 0.62),
+      R: R,
+      tint: i % 4,
+      phase: rnd(),
+      rate: 0.28 + rnd() * 0.20,      // Hz
+      depth: 0.58 + rnd() * 0.42,
+      vx: 0, vy: 0,
+      seed: rnd() * 100,
+      baseTilt: (rnd() - 0.5) * 0.34,
+      c: 0,
+      tentacles: [],
+      arms: []
+    };
+    var nTent = 6 + Math.floor(rnd() * 5); // 6..10
+    for (var k = 0; k < nTent; k++) {
+      var u = nTent === 1 ? 0 : (k / (nTent - 1)) * 2 - 1;
+      u = u * 0.92 + (rnd() - 0.5) * 0.08;
+      j.tentacles.push(makeTentacle(j, u, R * (2.1 + rnd() * 1.5), rnd, false));
+    }
+    for (var a = 0; a < 4; a++) {
+      j.arms.push(makeTentacle(j, -0.3 + a * 0.2, R * (1.15 + rnd() * 0.55), rnd, true));
+    }
+    return j;
+  }
+
+  function initScene() {
+    var rnd = mulberry32(20261224);
+    jellies = [];
+    for (var i = 0; i < SIZE_FRAC.length; i++) jellies.push(makeJelly(i, rnd));
+    // sort: draw far (smaller/dimmer) first
+    jellies.sort(function (a, b) { return a.depth - b.depth; });
+    plankton = [];
+    for (var p = 0; p < 130; p++) {
+      plankton.push({
+        x: rnd() * W, y: rnd() * H,
+        r: 0.5 + Math.pow(rnd(), 2.2) * 2.1,
+        a0: 0.10 + rnd() * 0.28,
+        tw: 0.4 + rnd() * 1.6,
+        ph: rnd() * TAU,
+        sp: 2 + rnd() * 7,
+        ang: (rnd() - 0.5) * 0.9
+      });
+    }
+    bubbles = [];
+    bubbleTimer = 1.5;
+  }
+
+  function bellTransform(j) {
+    var c = j.c;
+    var tilt = j.baseTilt + Math.sin(tSim * 0.31 + j.seed * 0.7) * 0.09 + j.vx * 0.0012;
+    return { sx: 1 - 0.14 * c, sy: 1 + 0.085 * c, tilt: tilt, ct: Math.cos(tilt), st: Math.sin(tilt) };
+  }
+
+  function rimPoint(j, u, tr) {
+    var lx = u * j.R * tr.sx * 0.96;
+    var ly = j.R * (0.05 + 0.10 * (1 - u * u)) * tr.sy;
+    return { x: j.x + lx * tr.ct - ly * tr.st, y: j.y + lx * tr.st + ly * tr.ct };
+  }
+
+  function updateJelly(j, dt) {
+    var ts = dt * speedMul;
+    j.phase += j.rate * ts;
+    if (j.phase >= 1) j.phase -= 1;
+    var c = j.phase < 0.32
+      ? 0.5 - 0.5 * Math.cos(Math.PI * j.phase / 0.32)
+      : 0.5 + 0.5 * Math.cos(Math.PI * (j.phase - 0.32) / 0.68);
+    var dc = c - j.c;
+    j.c = c;
+
+    // thrust along heading (upwards) on contraction
+    var thrust = 125 * (j.R / (S * 0.07));
+    j.vy -= dc * thrust;
+    // drag + gentle current
+    var drag = Math.exp(-ts * 1.05);
+    j.vx *= drag; j.vy *= drag;
+    j.vx += Math.sin(tSim * 0.19 + j.seed * 2.3) * 3.2 * ts;
+    j.x += j.vx * ts;
+    j.y += j.vy * ts;
+
+    // wrap around edges (fade zones hide the pop)
+    var R = j.R;
+    if (j.y < -R * 1.5 - 4) {
+      j.y = H + R * 1.6 + R * 2.4;
+      j.x = W * (0.1 + Math.random() * 0.8);
+      j.vy = 0;
+      resetChains(j);
+    } else if (j.y > H + R * 4.2) {
+      j.y = -R * 1.4;
+      j.x = W * (0.1 + Math.random() * 0.8);
+      resetChains(j);
+    } else if (j.x < -R * 1.6) {
+      j.x = W + R * 1.4; resetChains(j);
+    } else if (j.x > W + R * 1.6) {
+      j.x = -R * 1.4; resetChains(j);
+    }
+
+    var tr = bellTransform(j);
+    var all = j.tentacles.concat(j.arms);
+    for (var ti = 0; ti < all.length; ti++) {
+      var T = all[ti];
+      var anchor = T.arm ? rimPoint(j, T.u * 0.9, tr) : rimPoint(j, T.u, tr);
+      if (T.arm) { anchor.y += j.R * 0.10 * tr.sy; }
+      T.nodes[0].x = anchor.x; T.nodes[0].y = anchor.y;
+      var speed = T.arm ? 1.25 : 1.0;
+      for (var n = 1; n < T.N; n++) {
+        var prev = T.nodes[n - 1], node = T.nodes[n];
+        var frac = n / (T.N - 1);
+        var wave = Math.sin(tSim * (1.25 + j.seed * 0.07) * speed - n * (T.arm ? 0.72 : 0.52) + T.ph) * (0.06 + 0.50 * frac) * T.w * (T.arm ? 1.65 : 1.0);
+        var ang = T.spread * (0.30 + 0.70 * frac) + wave;
+        var segL = T.L * (1 - 0.10 * j.c * frac);
+        var tx = prev.x + Math.sin(ang) * segL;
+        var ty = prev.y + Math.cos(ang) * segL;
+        var k = T.arm ? 0.30 : 0.36;
+        node.x += (tx - node.x) * k;
+        node.y += (ty - node.y) * k;
+      }
+    }
+  }
+
+  function resetChains(j) {
+    var tr = bellTransform(j);
+    var all = j.tentacles.concat(j.arms);
+    for (var ti = 0; ti < all.length; ti++) {
+      var T = all[ti];
+      var anchor = rimPoint(j, T.u * (T.arm ? 0.9 : 1), tr);
+      for (var n = 0; n < T.N; n++) {
+        T.nodes[n].x = anchor.x + T.u * j.R * 0.25 * (n / (T.N - 1));
+        T.nodes[n].y = anchor.y + n * T.L;
+      }
+    }
+  }
+
+  function edgeFade(j) {
+    var R = j.R;
+    var top = clamp((j.y + R * 1.15) / (H * 0.10), 0, 1);
+    var bot = clamp((H - j.y + R * 0.4) / (H * 0.10), 0, 1);
+    var left = clamp((j.x + R * 1.2) / (W * 0.055), 0, 1);
+    var right = clamp((W - j.x + R * 1.2) / (W * 0.055), 0, 1);
+    return Math.min(top, bot, left, right);
+  }
+
+  function chainEdges(T, wFn) {
+    var nodes = T.nodes, N = T.N, left = [], right = [];
+    for (var i = 0; i < N; i++) {
+      var a = nodes[Math.max(0, i - 1)], b = nodes[Math.min(N - 1, i + 1)];
+      var tx = b.x - a.x, ty = b.y - a.y;
+      var tl = Math.sqrt(tx * tx + ty * ty) || 1;
+      var nx = -ty / tl, ny = tx / tl;
+      var w = Math.max(0.3, wFn(i / (N - 1), i));
+      left.push([nodes[i].x + nx * w, nodes[i].y + ny * w]);
+      right.push([nodes[i].x - nx * w, nodes[i].y - ny * w]);
+    }
+    return { left: left, right: right };
+  }
+
+  function ribbonPath(ed) {
+    var L = ed.left, Rr = ed.right, N = L.length, i;
+    ctx.beginPath();
+    ctx.moveTo(L[0][0], L[0][1]);
+    for (i = 1; i < N; i++) ctx.lineTo(L[i][0], L[i][1]);
+    for (i = N - 1; i >= 0; i--) ctx.lineTo(Rr[i][0], Rr[i][1]);
+    ctx.closePath();
+  }
+
+  function drawTentacle(j, T, col, colL, glow) {
+    var nodes = T.nodes, N = T.N, i;
+    var w0 = Math.max(1.15, j.R * 0.024);
+    var ed = chainEdges(T, function (f) { return (w0 * Math.pow(1 - f, 0.85) + 0.32); });
+    if (glow) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = rgba(col, 0.10);
+      ctx.lineWidth = w0 * 3.0;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(nodes[0].x, nodes[0].y);
+      for (i = 1; i < N; i++) ctx.lineTo(nodes[i].x, nodes[i].y);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ribbonPath(ed);
+    var g = ctx.createLinearGradient(nodes[0].x, nodes[0].y, nodes[N - 1].x, nodes[N - 1].y);
+    g.addColorStop(0, rgba(colL, 0.68));
+    g.addColorStop(0.45, rgba(col, 0.36));
+    g.addColorStop(1, rgba(col, 0.05));
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+
+  function drawArm(j, T, col, colL) {
+    var nodes = T.nodes, N = T.N, R = j.R;
+    var left = [], right = [];
+    var i;
+    for (i = 0; i < N; i++) {
+      var a = nodes[Math.max(0, i - 1)], b = nodes[Math.min(N - 1, i + 1)];
+      var tx = b.x - a.x, ty = b.y - a.y;
+      var tl = Math.sqrt(tx * tx + ty * ty) || 1;
+      var nx = -ty / tl, ny = tx / tl;
+      var frac = i / (N - 1);
+      var w = R * (0.085 + 0.070 * Math.sin(i * 1.35 + tSim * 2.1 + T.ph)) * (1 - 0.52 * frac) * Math.sin(Math.PI * frac + 0.42);
+      w = Math.max(w, R * 0.014);
+      left.push([nodes[i].x + nx * w, nodes[i].y + ny * w]);
+      right.push([nodes[i].x - nx * w, nodes[i].y - ny * w]);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (i = 1; i < N; i++) ctx.lineTo(left[i][0], left[i][1]);
+    for (i = N - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.closePath();
+    var g = ctx.createLinearGradient(nodes[0].x, nodes[0].y, nodes[N - 1].x, nodes[N - 1].y);
+    g.addColorStop(0, rgba(colL, 0.30));
+    g.addColorStop(0.5, rgba(col, 0.19));
+    g.addColorStop(1, rgba(col, 0.02));
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+    // frilly edges
+    ctx.strokeStyle = rgba(colL, 0.22);
+    ctx.lineWidth = Math.max(0.8, R * 0.014);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (i = 1; i < N; i++) ctx.lineTo(left[i][0], left[i][1]);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(right[0][0], right[0][1]);
+    for (i = 1; i < N; i++) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.stroke();
+    // bright core
+    ctx.strokeStyle = rgba(colL, 0.30);
+    ctx.lineWidth = Math.max(0.8, R * 0.020);
+    ctx.beginPath();
+    ctx.moveTo(nodes[0].x, nodes[0].y);
+    for (i = 1; i < N; i++) ctx.lineTo(nodes[i].x, nodes[i].y);
+    ctx.stroke();
+  }
+
+  function drawJelly(j) {
+    var fade = edgeFade(j);
+    if (fade <= 0.01) return;
+    var alpha = j.depth * fade;
+    var col = tintCol(j.tint);
+    var colL = mixWhite(col, 0.55);
+    var R = j.R;
+    var tr = bellTransform(j);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // ---- aura glow ----
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var ay = j.y - R * 0.42 * tr.sy;
+    var aR = R * 3.1;
+    var ag = ctx.createRadialGradient(j.x, ay, R * 0.12, j.x, ay, aR);
+    ag.addColorStop(0, rgba(col, 0.22));
+    ag.addColorStop(0.38, rgba(col, 0.075));
+    ag.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = ag;
+    ctx.beginPath(); ctx.arc(j.x, ay, aR, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    // ---- tentacles (behind bell) ----
+    for (var t = 0; t < j.tentacles.length; t++) {
+      drawTentacle(j, j.tentacles[t], col, colL, t % 2 === 0);
+    }
+    // ---- oral arms (frilly ribbons) ----
+    for (var a = 0; a < j.arms.length; a++) drawArm(j, j.arms[a], col, colL);
+
+    // ---- bell ----
+    ctx.save();
+    ctx.translate(j.x, j.y);
+    ctx.rotate(tr.tilt);
+    ctx.scale(tr.sx, tr.sy);
+
+    var bell = new Path2D();
+    bell.moveTo(-R, 0);
+    bell.bezierCurveTo(-R * 1.045, -R * 0.74, -R * 0.60, -R * 1.07, 0, -R * 1.07);
+    bell.bezierCurveTo(R * 0.60, -R * 1.07, R * 1.045, -R * 0.74, R, 0);
+    bell.quadraticCurveTo(0, R * 0.20, -R, 0);
+    bell.closePath();
+
+    var bg = ctx.createRadialGradient(0, -R * 0.58, R * 0.05, 0, -R * 0.50, R * 1.22);
+    bg.addColorStop(0, rgba(mixWhite(col, 0.25), 0.50));
+    bg.addColorStop(0.42, rgba(col, 0.22));
+    bg.addColorStop(0.84, rgba(col, 0.10));
+    bg.addColorStop(1, rgba(col, 0.045));
+    ctx.fillStyle = bg;
+    ctx.fill(bell);
+
+    // inner radial canals
+    ctx.strokeStyle = rgba(colL, 0.24);
+    ctx.lineWidth = Math.max(0.7, R * 0.012);
+    for (var u = -3; u <= 3; u++) {
+      if (u === 0) continue;
+      var uu = u / 3.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -R * 0.99);
+      ctx.quadraticCurveTo(uu * R * 0.46, -R * 0.72, uu * R * 0.94, R * 0.02);
+      ctx.stroke();
+    }
+
+    // gonads (4 glowing petals in a clover)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var g = 0; g < 4; g++) {
+      var sxg = (g % 2 === 0 ? -1 : 1), syg = (g < 2 ? -1 : 1);
+      var gx = sxg * R * 0.17, gy = -R * 0.56 + syg * R * 0.115;
+      var pg = ctx.createRadialGradient(gx, gy, 0, gx, gy, R * 0.19);
+      pg.addColorStop(0, rgba(mixWhite(col, 0.42), 0.56));
+      pg.addColorStop(0.55, rgba(col, 0.28));
+      pg.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, R * 0.17, R * 0.105, sxg * syg * 0.72, 0, TAU);
+      ctx.fill();
+    }
+    // apex glow
+    var hg = ctx.createRadialGradient(0, -R * 0.84, 0, 0, -R * 0.84, R * 0.62);
+    hg.addColorStop(0, rgba(mixWhite(col, 0.7), 0.34));
+    hg.addColorStop(0.5, rgba(col, 0.10));
+    hg.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(0, -R * 0.84, R * 0.62, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    // rim line (bright)
+    ctx.strokeStyle = rgba(colL, 0.80);
+    ctx.lineWidth = Math.max(1.3, R * 0.030);
+    ctx.beginPath();
+    ctx.moveTo(-R, 0);
+    ctx.quadraticCurveTo(0, R * 0.20, R, 0);
+    ctx.stroke();
+    // dome outline (softer)
+    ctx.strokeStyle = rgba(colL, 0.46);
+    ctx.lineWidth = Math.max(0.9, R * 0.018);
+    ctx.beginPath();
+    ctx.moveTo(-R, 0);
+    ctx.bezierCurveTo(-R * 1.045, -R * 0.74, -R * 0.60, -R * 1.07, 0, -R * 1.07);
+    ctx.bezierCurveTo(R * 0.60, -R * 1.07, R * 1.045, -R * 0.74, R, 0);
+    ctx.stroke();
+
+    // rim eyespots
+    ctx.fillStyle = rgba(mixWhite(col, 0.75), 0.85);
+    for (var e = 0; e <= 8; e++) {
+      var eu = (e / 8) * 2 - 1;
+      var ex = eu * R * 0.95, ey = R * 0.20 * (1 - eu * eu) * 0.5 * 2 * 0.5 + (1 - eu * eu) * R * 0.05;
+      ctx.beginPath(); ctx.arc(ex, ey, Math.max(0.9, R * 0.022), 0, TAU); ctx.fill();
+    }
+
+    ctx.restore(); // bell transform
+    ctx.restore(); // alpha
+  }
+
+  /* ================= plankton + bubbles ================= */
+  function updateAmbient(dt) {
+    var ts = dt * (speedMul * 0.5 + 0.5);
+    for (var i = 0; i < plankton.length; i++) {
+      var p = plankton[i];
+      p.x += Math.cos(p.ang + Math.sin(tSim * 0.3 + p.ph) * 0.4) * p.sp * ts;
+      p.y += Math.sin(p.ang) * p.sp * ts - 1.2 * ts;
+      if (p.x < -4) p.x = W + 4; else if (p.x > W + 4) p.x = -4;
+      if (p.y < -4) p.y = H + 4; else if (p.y > H + 4) p.y = -4;
+    }
+    // bubbles
+    bubbleTimer -= ts;
+    if (bubbleTimer <= 0) {
+      bubbleTimer = 1.6 + Math.random() * 3.4;
+      if (bubbles.length < 16) {
+        bubbles.push({
+          x: W * (0.04 + Math.random() * 0.92),
+          y: H * (0.55 + Math.random() * 0.5),
+          r: 1.4 + Math.random() * 4.6,
+          v: 20 + Math.random() * 34,
+          ph: Math.random() * TAU,
+          wob: 4 + Math.random() * 10,
+          life: 0, max: 14 + Math.random() * 10
+        });
+      }
+    }
+    for (var b = bubbles.length - 1; b >= 0; b--) {
+      var bb = bubbles[b];
+      bb.life += ts;
+      bb.y -= bb.v * ts;
+      bb.x += Math.sin(tSim * 1.2 + bb.ph) * bb.wob * ts;
+      if (bb.y < -12 || bb.life > bb.max) bubbles.splice(b, 1);
+    }
+  }
+
+  function drawAmbient() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    // plankton
+    for (var i = 0; i < plankton.length; i++) {
+      var p = plankton[i];
+      var a = p.a0 * (0.55 + 0.45 * Math.sin(tSim * p.tw + p.ph));
+      if (a <= 0.01) continue;
+      ctx.fillStyle = 'rgba(170, 235, 255,' + a.toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+    // bubbles (delicate rings)
+    ctx.save();
+    for (var b = 0; b < bubbles.length; b++) {
+      var bb = bubbles[b];
+      var lf = Math.min(1, bb.life / 1.2) * Math.min(1, (bb.max - bb.life) / 2.2);
+      var al = clamp(lf, 0, 1) * 0.34;
+      if (al <= 0.01) continue;
+      ctx.strokeStyle = 'rgba(170, 225, 255,' + al.toFixed(3) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(bb.x, bb.y, bb.r, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(220, 245, 255,' + (al * 0.9).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(bb.x - bb.r * 0.32, bb.y - bb.r * 0.32, Math.max(0.5, bb.r * 0.2), 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* ================= palette ================= */
+  function setPalette(idx, instant) {
+    idx = ((idx % PALETTES.length) + PALETTES.length) % PALETTES.length;
+    if (idx === palIdx && !instant) return;
+    palIdx = idx;
+    fromCol = curCol.map(function (c) { return c.slice(); });
+    toCol = PALETTES[idx].colors;
+    palMix = instant ? 1 : 0;
+    updateChips();
+  }
+  function stepPalette(dt) {
+    if (palMix >= 1) { curCol = PALETTES[palIdx].colors.map(function (c) { return c.slice(); }); return; }
+    palMix = Math.min(1, palMix + dt / 1.4);
+    var e = palMix < 0.5 ? 2 * palMix * palMix : 1 - Math.pow(-2 * palMix + 2, 2) / 2;
+    for (var i = 0; i < curCol.length; i++) {
+      for (var k = 0; k < 3; k++) curCol[i][k] = fromCol[i][k] + (toCol[i][k] - fromCol[i][k]) * e;
+    }
+  }
+  function updateChips() {
+    chips.forEach(function (c) {
+      c.classList.toggle('active', Number(c.dataset.p) === palIdx);
+    });
+    speedName.textContent = speedSlow ? '느림' : '보통';
+  }
+
+  /* ================= UI fade ================= */
+  var hideTimer = null;
+  function showUI() {
+    uiEl.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiEl.classList.add('hide'); }, 3000);
+  }
+
+  /* ================= input ================= */
+  window.addEventListener('keydown', function (e) {
+    if (e.key === '1') { setPalette(0); showUI(); }
+    else if (e.key === '2') { setPalette(1); showUI(); }
+    else if (e.key === '3') { setPalette(2); showUI(); }
+    else if (e.key === 'ArrowLeft') { setPalette(palIdx - 1); showUI(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setPalette(palIdx + 1); showUI(); e.preventDefault(); }
+    else if (e.key === ' ' || e.code === 'Space') {
+      speedSlow = !speedSlow; updateChips(); showUI(); e.preventDefault();
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener('pointerdown', function () { showUI(); });
+
+  /* ================= resize / loop ================= */
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S = Math.min(W, H);
+    initScene();
+  }
+
+  function render(dt) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+
+    drawAmbient();
+    for (var i = 0; i < jellies.length; i++) drawJelly(jellies[i]);
+  }
+
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+    if (!lastTs) lastTs = ts;
+    var dt = (ts - lastTs) / 1000;
+    if (ts - lastTs < FRAME_MS) return;
+    lastTs = ts;
+    dt = Math.min(dt, 0.06);
+    tSim += dt * speedMul;
+    stepPalette(dt);
+    updateAmbient(dt);
+    for (var i = 0; i < jellies.length; i++) updateJelly(jellies[i], dt);
+    render(dt);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    } else if (!rafId) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(loop);
+    }
+  });
+  window.addEventListener('resize', resize);
+
+  /* ================= init ================= */
+  resize();
+  setPalette(0, true);
+  updateChips();
+  showUI();
+  rafId = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
