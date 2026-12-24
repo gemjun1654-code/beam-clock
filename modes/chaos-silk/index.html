@@ -40,8 +40,8 @@
     font-size: clamp(8px, 0.66vw, 11px); font-weight: 700; letter-spacing: 0.22em;
     color: rgba(253, 224, 71, 0.78);
   }
-  body.paused .paused { display: block; }
-  body.paused .prog { opacity: 0.3; }
+  body.is-paused .paused { display: block; }
+  body.is-paused .prog { opacity: 0.3; }
 
   .hint {
     position: fixed; right: clamp(14px, 1.8vw, 28px); z-index: 5; pointer-events: none;
@@ -159,6 +159,7 @@
   var ay = 0, ax = 0.35, tSim = 0;
   var cycleT = 0, switchT = 0;
   var paused = false;
+  var snap = null;
   var rafId = 0, lastTs = 0;
   var cosY = 1, sinY = 0, cosX = 1, sinX = 0, camD = 1, pxPerUnit = 1;
 
@@ -327,7 +328,18 @@
     if (ts - lastTs < FRAME_MS) return;
     lastTs = ts;
     dt = Math.min(dt, 0.06);
-    if (paused) return;
+    if (paused) {
+      // keep presenting the frozen frame (some WebViews blank an untouched canvas)
+      if (snap) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(snap, 0, 0);
+        ctx.restore();
+      }
+      return;
+    }
 
     tSim += dt;
     cycleT += dt;
@@ -346,7 +358,13 @@
     else if (e.key === 'ArrowLeft') { setCombo(comboIdx - 1); e.preventDefault(); }
     else if (e.key === ' ' || e.code === 'Space') {
       paused = !paused;
-      document.body.classList.toggle('paused', paused);
+      if (paused) {
+        // snapshot the current frame so pause stays visible everywhere
+        if (!snap) { snap = document.createElement('canvas'); }
+        snap.width = canvas.width; snap.height = canvas.height;
+        snap.getContext('2d').drawImage(canvas, 0, 0);
+      }
+      document.body.classList.toggle('is-paused', paused);
       e.preventDefault();
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
