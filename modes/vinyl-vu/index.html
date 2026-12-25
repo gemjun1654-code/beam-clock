@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>💿 Vinyl · VU — Midnight Jazz</title>
+<style>
+  :root { --acc: 246, 180, 92; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000; color: #f3e6d2;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none;
+    cursor: default;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: clamp(16px, 2.4vw, 36px); top: clamp(12px, 2.2vh, 24px); z-index: 5;
+    display: flex; align-items: center; gap: 9px;
+    font-size: clamp(10px, 0.85vw, 14px); font-weight: 700; letter-spacing: 0.28em;
+    color: rgba(var(--acc), 0.42);
+    text-shadow: 0 0 14px rgba(var(--acc), 0.22);
+    pointer-events: none; white-space: nowrap;
+    transition: color 0.9s ease, text-shadow 0.9s ease;
+  }
+  .ui-title .ico { font-size: 1.15em; letter-spacing: 0; opacity: 0.82; }
+
+  .clock-wrap {
+    position: fixed; right: clamp(18px, 2.6vw, 40px); top: clamp(12px, 2vh, 22px); z-index: 5;
+    text-align: right; pointer-events: none; white-space: nowrap;
+  }
+  .clock-date {
+    font: 600 clamp(8px, 0.66vw, 11px)/1.4 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.24em; color: rgba(var(--acc), 0.40);
+    transition: color 0.9s ease;
+  }
+  .clock {
+    font: 400 clamp(24px, 2.5vw, 40px)/1.05 Georgia, "Times New Roman", "DejaVu Serif", "Noto Serif KR", serif;
+    letter-spacing: 0.05em; color: rgba(255, 241, 224, 0.78);
+    text-shadow: 0 0 18px rgba(var(--acc), 0.20);
+  }
+  .clock-meta {
+    margin-top: 5px; display: flex; justify-content: flex-end; align-items: center; gap: 8px;
+    font: 600 clamp(8px, 0.62vw, 10.5px)/1 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.2em; color: rgba(var(--acc), 0.55);
+    transition: color 0.9s ease;
+  }
+  .rpm { border: 1px solid rgba(var(--acc), 0.32); border-radius: 4px; padding: 2px 6px 1px; letter-spacing: 0.1em; white-space: nowrap; transition: border-color 0.9s ease; }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; justify-content: center;
+    padding: 0 16px clamp(56px, 5.2vw, 84px);
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.15vw, 18px);
+    border-radius: 999px;
+    background: rgba(12, 9, 6, 0.46);
+    border: 1px solid rgba(var(--acc), 0.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    transition: border-color 0.9s ease;
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 4px; cursor: pointer;
+    font-size: clamp(10px, 0.84vw, 14px); font-weight: 600;
+    color: rgba(243, 230, 210, 0.44); white-space: nowrap;
+    transition: color 0.45s ease;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; letter-spacing: 0.05em;
+    border: 1px solid rgba(243, 230, 210, 0.26); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.7;
+    transition: border-color 0.45s ease, color 0.45s ease, opacity 0.45s ease;
+  }
+  .chip.active { color: rgba(var(--acc), 0.95); }
+  .chip.active i { border-color: rgba(var(--acc), 0.85); color: rgba(var(--acc), 0.95); opacity: 1; }
+  .chip.sound.on { color: rgba(255, 220, 170, 0.92); }
+  .chip.sound.on i { border-color: rgba(255, 190, 110, 0.8); color: rgba(255, 214, 160, 0.95); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(var(--acc), 0.18); margin: 0 3px; }
+  .keystip { font-size: clamp(9px, 0.74vw, 12px); font-weight: 600; letter-spacing: 0.06em; color: rgba(243, 230, 210, 0.30); white-space: nowrap; padding-left: 2px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="ui-title"><span class="ico">💿</span>VINYL · VU</div>
+
+<div class="clock-wrap">
+  <div class="clock-date" id="clockDate">SAT · DEC 26</div>
+  <div class="clock" id="clock">00:00</div>
+  <div class="clock-meta"><span class="rpm">33⅓ RPM</span><span>·</span><span id="themeName">MIDNIGHT JAZZ</span></div>
+</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip theme active" data-t="0"><i>1</i>Midnight Jazz</span>
+    <span class="chip theme" data-t="1"><i>2</i>City Pop Tokyo</span>
+    <span class="chip theme" data-t="2"><i>3</i>Rainy Cafe</span>
+    <span class="sep"></span>
+    <span class="chip act active" id="playChip"><i>SPACE</i><span id="playTxt">재생 중</span></span>
+    <span class="chip act sound" id="soundChip"><i>M</i><span id="soundTxt">🔇 소리 OFF</span></span>
+    <span class="keystip">← → 테마 · 클릭 재생</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     helpers
+  ========================================================= */
+  var TAU = Math.PI * 2;
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smooth(t) { return t * t * (3 - 2 * t); }
+  function mix3(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function rgba(c, a) { return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + a + ')'; }
+  function clonePal(p) { var o = {}; for (var k in p) o[k] = p[k].slice(); return o; }
+  function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  /* =========================================================
+     themes
+  ========================================================= */
+  var THEMES = [
+    {
+      key: 'jazz', name: 'MIDNIGHT JAZZ', labelLines: ['MIDNIGHT', 'JAZZ'],
+      accent: [246, 180, 92],
+      labelA: [241, 208, 140], labelB: [168, 114, 46], labelInk: [50, 29, 10], labelRing: [44, 25, 8],
+      sheen: [255, 198, 128], hotspot: [255, 230, 184],
+      vuGlow: [255, 168, 66], vuHot: [255, 226, 172],
+      tube: [255, 138, 52], tubeCore: [255, 232, 190],
+      chords: [[48, 55, 59, 62, 64], [45, 52, 55, 59, 60, 64], [50, 53, 57, 60, 64], [43, 53, 57, 59, 64]],
+      bass: [36, 33, 38, 43]
+    },
+    {
+      key: 'citypop', name: 'CITY POP TOKYO', labelLines: ['CITY POP', 'TOKYO'],
+      accent: [72, 230, 240],
+      labelA: [255, 102, 144], labelB: [212, 42, 104], labelInk: [18, 26, 50], labelRing: [38, 222, 238],
+      sheen: [100, 226, 255], hotspot: [255, 156, 200],
+      vuGlow: [255, 170, 84], vuHot: [255, 230, 182],
+      tube: [255, 128, 66], tubeCore: [255, 230, 200],
+      chords: [[41, 53, 57, 60, 64], [43, 55, 59, 62, 65], [40, 52, 55, 59, 62], [45, 52, 55, 60, 64]],
+      bass: [29, 31, 28, 33]
+    },
+    {
+      key: 'cafe', name: 'RAINY CAFE', labelLines: ['RAINY', 'CAFE'],
+      accent: [176, 202, 156],
+      labelA: [170, 192, 142], labelB: [86, 112, 72], labelInk: [248, 238, 214], labelRing: [198, 154, 78],
+      sheen: [188, 224, 180], hotspot: [244, 228, 168],
+      vuGlow: [255, 184, 108], vuHot: [255, 232, 188],
+      tube: [255, 146, 64], tubeCore: [255, 236, 202],
+      chords: [[48, 52, 55, 59], [45, 52, 55, 60], [41, 53, 57, 60, 64], [43, 50, 55, 59, 64]],
+      bass: [36, 33, 29, 31]
+    }
+  ];
+  var PAL_KEYS = ['accent', 'labelA', 'labelB', 'labelInk', 'labelRing', 'sheen', 'hotspot', 'vuGlow', 'vuHot', 'tube', 'tubeCore'];
+  function palOf(theme) { var o = {}; for (var i = 0; i < PAL_KEYS.length; i++) o[PAL_KEYS[i]] = theme[PAL_KEYS[i]].slice(); return o; }
+
+  /* =========================================================
+     state
+  ========================================================= */
+  var state = { playing: true, soundOn: false, theme: 0 };
+  var pal = palOf(THEMES[0]);
+  var palFrom = palOf(THEMES[0]);
+  var themeT = 1;
+
+  /* =========================================================
+     canvas / layout (design grid 1280 x 720)
+  ========================================================= */
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d');
+  var DW = 1280, DH = 720;
+  var W = 0, H = 0, DPR = 1, S = 1, ox = 0, oy = 0, PX = 1, cw = 0, ch = 0;
+  var DPR_MAX = 1.5;
+  var FRAME_MS = 1000 / 36;
+
+  var C = { x: 392, y: 368 }, R = 240;
+  var PIV = { x: 652, y: 106 }, ARM_L = 252, ARM_REST = 0.62;
+  var armPlay = 1.2, armRest = 0.6, restPoint = { x: 0, y: 0 };
+  var VU = [
+    { x: 766, y: 150, w: 228, h: 148, ch: 'L', ang: -0.9, vel: 0 },
+    { x: 1012, y: 150, w: 228, h: 148, ch: 'R', ang: -0.9, vel: 0 }
+  ];
+  var TUBES = [
+    { x: 880, y: 576, w: 106, h: 228 },
+    { x: 1126, y: 576, w: 106, h: 228 }
+  ];
+
+  function computeArm() {
+    var dx = C.x - PIV.x, dy = C.y - PIV.y, d = Math.sqrt(dx * dx + dy * dy);
+    var r = R * 0.84;
+    var cosPhi = (d * d + ARM_L * ARM_L - r * r) / (2 * d * ARM_L);
+    var phi = Math.acos(clamp(cosPhi, -1, 1));
+    var angPC = Math.atan2(dy, dx);
+    armPlay = angPC - phi;
+    armRest = armPlay - ARM_REST;
+    restPoint.x = PIV.x + ARM_L * Math.cos(armRest);
+    restPoint.y = PIV.y + ARM_L * Math.sin(armRest);
+  }
+  computeArm();
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    S = Math.min(W / DW, H / DH);
+    ox = (W - DW * S) / 2; oy = (H - DH * S) / 2;
+    PX = DPR * S;
+    cw = Math.round(W * DPR); ch = Math.round(H * DPR);
+    canvas.width = cw; canvas.height = ch;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  }
+
+  /* =========================================================
+     record groove texture (built once)
+  ========================================================= */
+  var grooveTex = null;
+  function buildGrooves() {
+    grooveTex = document.createElement('canvas');
+    grooveTex.width = grooveTex.height = 1024;
+    var g = grooveTex.getContext('2d');
+    var c = 512, RT = 510;
+    var bg = g.createRadialGradient(c, c, 0, c, c, RT);
+    bg.addColorStop(0, '#0c0c0d'); bg.addColorStop(0.5, '#08080a'); bg.addColorStop(0.9, '#060607'); bg.addColorStop(1, '#0f0f11');
+    g.fillStyle = bg; g.beginPath(); g.arc(c, c, RT, 0, TAU); g.fill();
+
+    var rIn = 0.362 * RT, rOut = 0.974 * RT;
+    var gaps = [0.862, 0.752, 0.641, 0.531, 0.446];
+    function gapFactor(rf) {
+      var f = 1;
+      for (var i = 0; i < gaps.length; i++) {
+        var d = Math.abs(rf - gaps[i]);
+        if (d < 0.0065) f *= 0.22 + 0.78 * (d / 0.0065);
+      }
+      return f;
+    }
+    var r;
+    for (r = rOut; r >= rIn; r -= 0.62) {
+      var rf = r / RT;
+      var hash = Math.random();
+      var band = 0.5 + 0.5 * Math.sin(r * 0.21 + Math.sin(r * 0.013) * 2.0);
+      var a = (0.035 + 0.055 * hash * hash + 0.03 * band) * gapFactor(rf);
+      var bright = (Math.floor(r / 7.5) % 3 === 0) ? 1.5 : 1;
+      g.strokeStyle = 'rgba(214,210,204,' + (a * bright).toFixed(3) + ')';
+      g.lineWidth = Math.max(0.45, 0.62 + hash * 0.25);
+      g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke();
+    }
+    for (var k = 0; k < gaps.length; k++) {
+      var gr = gaps[k] * RT;
+      g.strokeStyle = 'rgba(225,222,216,0.14)'; g.lineWidth = 1.1;
+      g.beginPath(); g.arc(c, c, gr + 3.4, 0, TAU); g.stroke();
+      g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 4.5;
+      g.beginPath(); g.arc(c, c, gr, 0, TAU); g.stroke();
+    }
+    g.strokeStyle = 'rgba(225,222,216,0.16)'; g.lineWidth = 1.2;
+    g.beginPath(); g.arc(c, c, rOut + 1.5, 0, TAU); g.stroke();
+    g.strokeStyle = 'rgba(225,222,216,0.11)'; g.lineWidth = 1;
+    g.beginPath(); g.arc(c, c, rIn - 1.5, 0, TAU); g.stroke();
+    g.strokeStyle = 'rgba(225,222,216,0.08)'; g.lineWidth = 1;
+    g.beginPath(); g.arc(c, c, 0.385 * RT, 0, TAU); g.stroke();
+
+    // faint radial streaks (rotate with record -> micro shimmer)
+    for (var s = 0; s < 70; s++) {
+      var ang = Math.random() * TAU;
+      var r1 = (0.38 + Math.random() * 0.25) * RT, r2 = r1 + (0.12 + Math.random() * 0.34) * RT;
+      if (r2 > rOut) r2 = rOut;
+      g.strokeStyle = 'rgba(220,216,210,' + (0.015 + Math.random() * 0.03).toFixed(3) + ')';
+      g.lineWidth = 0.8 + Math.random() * 2.2;
+      g.beginPath(); g.moveTo(c + Math.cos(ang) * r1, c + Math.sin(ang) * r1); g.lineTo(c + Math.cos(ang) * r2, c + Math.sin(ang) * r2); g.stroke();
+    }
+    // hairline scratches
+    for (var q = 0; q < 12; q++) {
+      var sr = (0.40 + Math.random() * 0.55) * RT, sa = Math.random() * TAU, sl = 0.02 + Math.random() * 0.16;
+      g.strokeStyle = 'rgba(230,228,222,' + (0.05 + Math.random() * 0.09).toFixed(3) + ')';
+      g.lineWidth = 0.5 + Math.random() * 0.7;
+      g.beginPath(); g.arc(c, c, sr, sa, sa + sl); g.stroke();
+    }
+    // dust specks
+    for (var d = 0; d < 300; d++) {
+      var dr = (0.36 + Math.random() * 0.61) * RT;
+      var da = Math.random() * TAU;
+      var ds = 0.3 + Math.random() * Math.random() * 1.3;
+      g.fillStyle = 'rgba(240,236,228,' + (0.06 + Math.random() * 0.26).toFixed(3) + ')';
+      g.beginPath(); g.arc(c + Math.cos(da) * dr, c + Math.sin(da) * dr, ds, 0, TAU); g.fill();
+    }
+    var eg = g.createRadialGradient(c, c, rOut * 0.985, c, c, RT);
+    eg.addColorStop(0, 'rgba(0,0,0,0)'); eg.addColorStop(1, 'rgba(0,0,0,0.6)');
+    g.fillStyle = eg; g.beginPath(); g.arc(c, c, RT, 0, TAU); g.fill();
+  }
+
+  /* =========================================================
+     record / sheen / label / spindle
+  ========================================================= */
+  var rot = 0, omega = 0;
+  var OMEGA_T = TAU * (100 / 3) / 60; // 33 1/3 rpm in rad/s
+
+  function drawSheen() {
+    ctx.save();
+    ctx.translate(C.x, C.y);
+    var th0 = -0.94 + 0.03 * Math.sin(tSim * 0.19);
+    var shimmer = 0.93 + 0.07 * Math.sin(tSim * 0.73);
+    var N = 180, dth = TAU / N, i, a, I;
+    var g = ctx.createRadialGradient(0, 0, R * 0.34, 0, 0, R * 0.999);
+    g.addColorStop(0, rgba(pal.sheen, 0));
+    g.addColorStop(0.36, rgba(pal.sheen, 0));
+    g.addColorStop(0.50, rgba(pal.sheen, 0.14));
+    g.addColorStop(0.68, rgba(pal.sheen, 0.46));
+    g.addColorStop(0.84, rgba(pal.sheen, 0.78));
+    g.addColorStop(0.94, rgba(mix3(pal.sheen, pal.hotspot, 0.6), 0.95));
+    g.addColorStop(0.985, rgba(pal.hotspot, 0.6));
+    g.addColorStop(1, rgba(pal.hotspot, 0.12));
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = g;
+    for (i = 0; i < N; i++) {
+      a = i * dth;
+      I = Math.pow(Math.abs(Math.cos(a - th0)), 20);
+      if (I < 0.004) continue;
+      ctx.globalAlpha = Math.min(1, I * 0.40 * shimmer);
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 0.34, a - dth * 0.5, a + dth * 0.5);
+      ctx.arc(0, 0, R * 0.999, a + dth * 0.5, a - dth * 0.5, true);
+      ctx.closePath(); ctx.fill();
+    }
+    var g2 = ctx.createRadialGradient(0, 0, R * 0.42, 0, 0, R * 0.99);
+    g2.addColorStop(0, rgba(pal.hotspot, 0));
+    g2.addColorStop(0.4, rgba(pal.hotspot, 0.1));
+    g2.addColorStop(0.72, rgba(pal.hotspot, 0.8));
+    g2.addColorStop(0.92, rgba(pal.hotspot, 0.9));
+    g2.addColorStop(1, rgba(pal.hotspot, 0.1));
+    ctx.fillStyle = g2;
+    for (i = 0; i < N; i++) {
+      a = i * dth;
+      I = Math.pow(Math.abs(Math.cos(a - th0)), 110);
+      if (I < 0.01) continue;
+      ctx.globalAlpha = Math.min(1, I * 0.5 * shimmer);
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 0.42, a - dth * 0.5, a + dth * 0.5);
+      ctx.arc(0, 0, R * 0.99, a + dth * 0.5, a - dth * 0.5, true);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function arcTopText(str, radius, font, color, step) {
+    ctx.save();
+    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var n = str.length, total = (n - 1) * step;
+    for (var i = 0; i < n; i++) {
+      var a = -Math.PI / 2 - total / 2 + i * step;
+      ctx.save(); ctx.rotate(a + Math.PI / 2);
+      ctx.fillText(str[i], 0, -radius);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  function arcBottomText(str, radius, font, color, step) {
+    ctx.save();
+    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var n = str.length, total = (n - 1) * step;
+    for (var i = 0; i < n; i++) {
+      var a = Math.PI / 2 + total / 2 - i * step;
+      ctx.save(); ctx.rotate(a - Math.PI / 2);
+      ctx.fillText(str[i], 0, radius);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  function fitFont(text, maxW, weight, family, startPx) {
+    var size = startPx;
+    ctx.font = weight + ' ' + size + 'px ' + family;
+    while (ctx.measureText(text).width > maxW && size > 6) {
+      size -= 0.5;
+      ctx.font = weight + ' ' + size + 'px ' + family;
+    }
+    return size;
+  }
+
+  function drawLabel() {
+    var rL = R * 0.335;
+    var th = THEMES[state.theme];
+    var lg = ctx.createLinearGradient(-rL * 0.8, -rL * 0.8, rL * 0.8, rL * 0.8);
+    lg.addColorStop(0, rgba(pal.labelA, 1));
+    lg.addColorStop(1, rgba(pal.labelB, 1));
+    ctx.beginPath(); ctx.arc(0, 0, rL, 0, TAU); ctx.fillStyle = lg; ctx.fill();
+
+    var sh = ctx.createRadialGradient(-rL * 0.35, -rL * 0.42, rL * 0.05, 0, 0, rL * 1.02);
+    sh.addColorStop(0, 'rgba(255,255,255,0.20)');
+    sh.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.30)');
+    ctx.beginPath(); ctx.arc(0, 0, rL, 0, TAU); ctx.fillStyle = sh; ctx.fill();
+
+    ctx.lineWidth = 2.4; ctx.strokeStyle = rgba(pal.labelRing, 0.95);
+    ctx.beginPath(); ctx.arc(0, 0, rL - 1.7, 0, TAU); ctx.stroke();
+    ctx.lineWidth = 0.8; ctx.strokeStyle = rgba(pal.labelInk, 0.42);
+    ctx.beginPath(); ctx.arc(0, 0, rL - 7, 0, TAU); ctx.stroke();
+
+    var serif = 'Georgia, "Times New Roman", "DejaVu Serif", serif';
+    var mono = 'ui-monospace, Menlo, Consolas, monospace';
+    arcTopText('HIGH FIDELITY · STEREO', rL - 14.5, '700 5.9px ' + mono, rgba(pal.labelInk, 0.78), 0.066);
+    arcBottomText('LONG PLAY · MICROGROOVE', rL - 14.5, '700 5.7px ' + mono, rgba(pal.labelInk, 0.60), 0.062);
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var l1 = th.labelLines[0], l2 = th.labelLines[1];
+    fitFont(l1, rL * 1.14, '700', serif, 14.5);
+    ctx.fillStyle = rgba(pal.labelInk, 0.95);
+    ctx.fillText(l1, 0, -13.5);
+    fitFont(l2, rL * 1.14, '700', serif, 14.5);
+    ctx.fillText(l2, 0, 13.5);
+
+    // divider + diamond
+    ctx.strokeStyle = rgba(pal.labelInk, 0.55); ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-21, 22.5); ctx.lineTo(-4, 22.5); ctx.moveTo(4, 22.5); ctx.lineTo(21, 22.5); ctx.stroke();
+    ctx.save(); ctx.translate(0, 22.5); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = rgba(pal.labelInk, 0.7); ctx.fillRect(-2, -2, 4, 4); ctx.restore();
+
+    ctx.font = '700 6.3px ' + mono;
+    ctx.fillStyle = rgba(pal.labelInk, 0.85);
+    ctx.fillText('SIDE A · 33⅓ RPM', 0, 31);
+  }
+
+  function drawSpindle() {
+    ctx.beginPath(); ctx.arc(C.x, C.y, 9.6, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
+    var sg = ctx.createRadialGradient(C.x - 2.8, C.y - 2.8, 0.4, C.x, C.y, 8.2);
+    sg.addColorStop(0, '#fff3c8'); sg.addColorStop(0.35, '#e6b95a'); sg.addColorStop(0.75, '#946a24'); sg.addColorStop(1, '#4a300c');
+    ctx.beginPath(); ctx.arc(C.x, C.y, 7.8, 0, TAU); ctx.fillStyle = sg; ctx.fill();
+    ctx.lineWidth = 0.9; ctx.strokeStyle = 'rgba(20,12,2,0.75)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(C.x, C.y, 1.8, 0, TAU); ctx.fillStyle = 'rgba(20,12,4,0.85)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(C.x - 2.6, C.y - 2.8, 1.2, 0, TAU); ctx.fillStyle = 'rgba(255,250,230,0.85)'; ctx.fill();
+  }
+
+  function drawRecord() {
+    // platter ring
+    ctx.beginPath(); ctx.arc(C.x, C.y, R + 10, 0, TAU);
+    var pg = ctx.createLinearGradient(C.x - R, C.y - R, C.x + R, C.y + R);
+    pg.addColorStop(0, rgba(mix3(pal.sheen, [255, 255, 255], 0.2), 0.22));
+    pg.addColorStop(0.45, 'rgba(90,84,76,0.10)');
+    pg.addColorStop(1, rgba(pal.sheen, 0.05));
+    ctx.fillStyle = '#050505'; ctx.fill();
+    ctx.strokeStyle = pg; ctx.lineWidth = 1.6; ctx.stroke();
+
+    // disc + grooves
+    ctx.save();
+    ctx.beginPath(); ctx.arc(C.x, C.y, R, 0, TAU); ctx.clip();
+    ctx.save(); ctx.translate(C.x, C.y); ctx.rotate(rot);
+    ctx.drawImage(grooveTex, -R, -R, 2 * R, 2 * R);
+    ctx.restore();
+    drawSheen();
+    var vg = ctx.createRadialGradient(C.x - R * 0.2, C.y - R * 0.25, R * 0.2, C.x, C.y, R);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.82, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = vg; ctx.beginPath(); ctx.arc(C.x, C.y, R, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    // rim highlights
+    ctx.save();
+    ctx.lineCap = 'round';
+    var a0 = -0.95, sw = 0.55;
+    ctx.strokeStyle = rgba(mix3(pal.hotspot, [255, 255, 255], 0.35), 0.42);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(C.x, C.y, R + 0.4, a0 - sw, a0 + sw); ctx.stroke();
+    ctx.strokeStyle = rgba(mix3(pal.sheen, [255, 255, 255], 0.2), 0.20);
+    ctx.beginPath(); ctx.arc(C.x, C.y, R + 0.4, a0 + Math.PI - sw * 0.7, a0 + Math.PI + sw * 0.7); ctx.stroke();
+    ctx.restore();
+
+    ctx.save(); ctx.translate(C.x, C.y); ctx.rotate(rot);
+    drawLabel();
+    ctx.restore();
+    drawSpindle();
+  }
+
+  /* =========================================================
+     tonearm (brushed metal S-shape)
+  ========================================================= */
+  var armP = 0, armV = 0;
+  var ARM_W = 6.4, ARM_Z = 0.86; // natural freq (rad/s), damping ratio
+
+  function armTubePath() {
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.bezierCurveTo(60, -23, 128, 23, 188, 0);
+    ctx.lineTo(207, 0);
+  }
+
+  function armLocalToAbs(lx, ly, ang) {
+    return { x: PIV.x + lx * Math.cos(ang) - ly * Math.sin(ang), y: PIV.y + lx * Math.sin(ang) + ly * Math.cos(ang) };
+  }
+
+  function drawRestPost() {
+    var top = armLocalToAbs(ARM_L - 1, 11, armRest);
+    var foot = armLocalToAbs(ARM_L - 5, 44, armRest);
+    // foot plate
+    var fg = ctx.createRadialGradient(foot.x - 6, foot.y - 1.5, 1, foot.x, foot.y, 19);
+    fg.addColorStop(0, '#9a9488'); fg.addColorStop(0.4, '#55514b'); fg.addColorStop(0.8, '#2a2824'); fg.addColorStop(1, '#0f0e0c');
+    ctx.beginPath(); ctx.ellipse(foot.x, foot.y, 17, 5.3, 0, 0, TAU); ctx.fillStyle = fg; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,244,225,0.22)'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.ellipse(foot.x, foot.y, 11.5, 3.2, 0, Math.PI * 1.08, Math.PI * 1.78); ctx.stroke();
+    // chrome stem
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#17140f'; ctx.lineWidth = 5.4;
+    ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(foot.x, foot.y); ctx.stroke();
+    ctx.strokeStyle = '#7d776c'; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(foot.x, foot.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,248,235,0.42)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(top.x - 0.8, top.y - 0.4); ctx.lineTo(foot.x - 0.8, foot.y - 0.4); ctx.stroke();
+    // cradle prongs (arm local frame)
+    ctx.save();
+    ctx.translate(PIV.x, PIV.y);
+    ctx.rotate(armRest);
+    var rx = ARM_L;
+    var mg = ctx.createLinearGradient(0, 0, 0, 14);
+    mg.addColorStop(0, '#c2bbac'); mg.addColorStop(0.5, '#6b655b'); mg.addColorStop(1, '#211e1b');
+    ctx.fillStyle = mg;
+    ctx.beginPath(); ctx.moveTo(rx - 12, 13); ctx.lineTo(rx - 12, 2); ctx.quadraticCurveTo(rx - 12, -1, rx - 8, -1);
+    ctx.lineTo(rx - 3, -1); ctx.lineTo(rx - 3, 4); ctx.lineTo(rx - 7.5, 4); ctx.lineTo(rx - 7.5, 13); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(rx + 10, 13); ctx.lineTo(rx + 10, 2); ctx.quadraticCurveTo(rx + 10, -1, rx + 6, -1);
+    ctx.lineTo(rx + 1, -1); ctx.lineTo(rx + 1, 4); ctx.lineTo(rx + 5.5, 4); ctx.lineTo(rx + 5.5, 13); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTonearm() {
+    drawRestPost();
+
+    var p = clamp(armP, 0, 1);
+    var pe = smooth(p);
+    var ang = armRest + (armPlay - armRest) * pe;
+    var lift = Math.sin(p * Math.PI); // 1 mid swing = raised
+
+    ctx.save();
+    ctx.translate(PIV.x, PIV.y);
+    ctx.rotate(ang);
+
+    // soft directional shadow (only readable over the record / bright parts)
+    ctx.save();
+    ctx.translate(4 + lift * 8, 8 + lift * 11);
+    ctx.globalAlpha = 0.50 - lift * 0.18;
+    ctx.strokeStyle = '#000'; ctx.fillStyle = '#000';
+    armTubePath(); ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.fillRect(-70, -13, 44, 26);
+    ctx.beginPath(); ctx.moveTo(206, -8); ctx.lineTo(232, -11); ctx.lineTo(254, 0); ctx.lineTo(232, 11); ctx.lineTo(206, 8); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // ---------- counterweight ----------
+    var cg = ctx.createLinearGradient(0, -14, 0, 14);
+    cg.addColorStop(0, '#161513'); cg.addColorStop(0.22, '#777268'); cg.addColorStop(0.45, '#3d3a35');
+    cg.addColorStop(0.62, '#141210'); cg.addColorStop(0.82, '#5b564e'); cg.addColorStop(1, '#12100d');
+    ctx.fillStyle = cg;
+    roundRectP(-70, -13.5, 46, 27, 5); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,244,225,0.18)'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-64, -12.5); ctx.lineTo(-30, -12.5); ctx.stroke();
+    // rings on counterweight
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-56, -13); ctx.lineTo(-56, 13); ctx.moveTo(-48, -13); ctx.lineTo(-48, 13); ctx.stroke();
+    // stub shaft
+    var sg = ctx.createLinearGradient(0, -4, 0, 4);
+    sg.addColorStop(0, '#d6cfc0'); sg.addColorStop(0.5, '#5f5a51'); sg.addColorStop(1, '#24211d');
+    ctx.fillStyle = sg; ctx.fillRect(-28, -4, 28, 8);
+
+    // ---------- arm tube ----------
+    armTubePath();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(8,7,6,0.9)'; ctx.lineWidth = 9.6; ctx.stroke();
+    var tg = ctx.createLinearGradient(0, -9, 0, 9);
+    tg.addColorStop(0, '#5f5a52'); tg.addColorStop(0.2, '#d2cbbb'); tg.addColorStop(0.42, '#8a8478');
+    tg.addColorStop(0.6, '#38352f'); tg.addColorStop(0.8, '#a59e8f'); tg.addColorStop(1, '#211f1b');
+    ctx.strokeStyle = tg; ctx.lineWidth = 6.6; ctx.stroke();
+    // specular hairline
+    ctx.save(); ctx.translate(0, -1.7);
+    armTubePath();
+    ctx.strokeStyle = 'rgba(255,250,238,0.5)'; ctx.lineWidth = 1.1; ctx.stroke();
+    ctx.restore();
+    // warm rim bounce from tubes (lower edge)
+    ctx.save(); ctx.translate(0, 1.9);
+    armTubePath();
+    ctx.strokeStyle = rgba(pal.tube, 0.22); ctx.lineWidth = 1.0; ctx.stroke();
+    ctx.restore();
+
+    // ---------- collar ----------
+    var og = ctx.createLinearGradient(0, -10, 0, 10);
+    og.addColorStop(0, '#cfc8b8'); og.addColorStop(0.35, '#8b8578'); og.addColorStop(0.65, '#2c2925'); og.addColorStop(1, '#6a655b');
+    ctx.fillStyle = og;
+    roundRectP(196, -9.5, 15, 19, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 0.9; ctx.stroke();
+
+    // ---------- headshell ----------
+    ctx.beginPath();
+    ctx.moveTo(207, -7.5); ctx.lineTo(226, -10); ctx.lineTo(244, -8.5); ctx.lineTo(254, -3.4);
+    ctx.lineTo(254, 3.4); ctx.lineTo(244, 8.5); ctx.lineTo(226, 10); ctx.lineTo(207, 7.5); ctx.closePath();
+    var hg = ctx.createLinearGradient(0, -11, 0, 11);
+    hg.addColorStop(0, '#e2dccd'); hg.addColorStop(0.3, '#a29b8c'); hg.addColorStop(0.55, '#4b4740'); hg.addColorStop(0.8, '#8b8578'); hg.addColorStop(1, '#2a2723');
+    ctx.fillStyle = hg; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+    // headshell top highlight + finger screws
+    ctx.strokeStyle = 'rgba(255,252,244,0.5)'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(211, -6); ctx.lineTo(240, -7.6); ctx.stroke();
+    ctx.fillStyle = '#c9a353';
+    ctx.beginPath(); ctx.arc(216, 0, 1.5, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(226, 0, 1.5, 0, TAU); ctx.fill();
+    // finger lift tab
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(10,9,8,0.85)'; ctx.lineWidth = 4.6;
+    ctx.beginPath(); ctx.moveTo(238, -9); ctx.lineTo(249, -23); ctx.stroke();
+    ctx.strokeStyle = '#c6bfae'; ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.moveTo(238, -9); ctx.lineTo(249, -23); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,250,0.6)'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(237.4, -9.7); ctx.lineTo(248.2, -23.5); ctx.stroke();
+
+    // stylus tip
+    ctx.strokeStyle = '#e9e4d8'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(251, 0); ctx.lineTo(ARM_L + 1.5, 0); ctx.stroke();
+    if (p > 0.92) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var gl = ctx.createRadialGradient(ARM_L, 0, 0, ARM_L, 0, 7);
+      gl.addColorStop(0, rgba(pal.hotspot, 0.85)); gl.addColorStop(1, rgba(pal.hotspot, 0));
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(ARM_L, 0, 7, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    // ---------- pivot housing ----------
+    var bg = ctx.createRadialGradient(-8, -9, 2, 0, 0, 25);
+    bg.addColorStop(0, '#f3ecdd'); bg.addColorStop(0.3, '#b7b0a1'); bg.addColorStop(0.62, '#55504a'); bg.addColorStop(1, '#17140f');
+    ctx.beginPath(); ctx.arc(0, 0, 24, 0, TAU); ctx.fillStyle = bg; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 17.5, 0, TAU); ctx.strokeStyle = 'rgba(255,246,230,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 17.5, 0, TAU); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.6; ctx.stroke();
+    var kp = ctx.createRadialGradient(-2.5, -3, 0.5, 0, 0, 9);
+    kp.addColorStop(0, '#fff0bd'); kp.addColorStop(0.55, '#c6953c'); kp.addColorStop(1, '#553910');
+    ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, TAU); ctx.fillStyle = kp; ctx.fill();
+    ctx.strokeStyle = 'rgba(30,16,4,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 2.3, 0, TAU); ctx.fillStyle = 'rgba(24,14,4,0.9)'; ctx.fill();
+
+    ctx.restore();
+  }
+
+  function roundRectP(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+
+  /* =========================================================
+     VU meters
+  ========================================================= */
+  var BPM = 92, BEAT = 60 / BPM, STEP_DUR = BEAT / 2;
+  var A_MAX = 0.80, A_PEG = -(A_MAX + 0.10);
+  var grooveT = 0;
+  var lastDb = [-30, -30];
+
+  var V_LO = 0.0708, V_HI = 1.4125; // voltage-linear VU scale: -23 dB .. +3 dB
+  function dbToAngle(db) {
+    var v = Math.pow(10, db / 20);
+    var t = (v - V_LO) / (V_HI - V_LO);
+    return clamp((t - 0.5) * 2 * A_MAX, A_PEG, 0.86);
+  }
+
+  function grooveDb(chan, gt) {
+    var beatPos = gt / BEAT;
+    var b8 = ((beatPos % 8) + 8) % 8;
+    var amp = 0.14 + 0.05 * Math.sin(gt * 0.57 + chan * 1.3) + 0.035 * Math.sin(gt * 1.19 + chan * 2.1 + 0.7) + 0.02 * Math.sin(gt * 2.3 + chan * 0.9);
+    if (amp < 0.06) amp = 0.06;
+    function ev(pos, decay, atk) {
+      var d = b8 - pos; if (d < 0) d += 8;
+      if (d > 2.2) return 0;
+      var a = d < atk ? d / atk : 1;
+      return a * Math.exp(-d / decay);
+    }
+    var kick = ev(0, 0.20, 0.015) + ev(2.5, 0.16, 0.015) + ev(4, 0.20, 0.015) + ev(6, 0.16, 0.015);
+    var brush = ev(2, 0.11, 0.02) + ev(6, 0.11, 0.02);
+    var hp = b8 % 0.5;
+    var hat = Math.exp(-hp / 0.035) * ((Math.floor(b8 * 2) % 2 === 0) ? 1 : 0.55);
+    var fill = b8 > 7.5 ? (b8 - 7.5) * 1.6 : 0;
+    if (chan === 0) amp += 0.62 * kick + 0.30 * brush + 0.05 * hat + 0.11 * fill;
+    else amp += 0.46 * kick + 0.44 * brush + 0.11 * hat + 0.16 * fill;
+    amp *= 1 + 0.10 * Math.sin(gt * 7.3 + chan * 3.1);
+    return 20 * Math.log10(Math.max(amp, 0.001)) + 1.5;
+  }
+
+  function updateVU(dt) {
+    for (var i = 0; i < 2; i++) {
+      var v = VU[i];
+      var db = state.playing ? grooveDb(i, grooveT) : -32;
+      lastDb[i] = db;
+      var target = dbToAngle(db);
+      var w = 18.0;
+      var acc = (target - v.ang) * (w * w) - v.vel * (2 * 0.46 * w);
+      v.vel += acc * dt;
+      v.ang += v.vel * dt;
+      if (v.ang < A_PEG) { v.ang = A_PEG; if (v.vel < 0) v.vel *= -0.25; }
+      if (v.ang > 0.86) { v.ang = 0.86; if (v.vel > 0) v.vel *= -0.25; }
+    }
+  }
+
+  function drawVU(v, i) {
+    var x0 = v.x, y0 = v.y, w = v.w, h = v.h;
+    var fx = x0 + 9, fy = y0 + 9, fw = w - 18, fh = h - 18;
+    var px = fx + fw / 2, py = fy + fh + 20;
+    var bl = (state.playing ? 1 : 0.80) * (0.90 + 0.05 * Math.sin(tSim * 0.9 + i * 1.7) + 0.025 * Math.sin(tSim * 2.7 + i));
+
+    // ambient amber spill onto the dark wall
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var ag = ctx.createRadialGradient(x0 + w / 2, y0 + h / 2, w * 0.1, x0 + w / 2, y0 + h / 2, w * 0.82);
+    ag.addColorStop(0, rgba(pal.vuGlow, 0.16 * bl));
+    ag.addColorStop(0.55, rgba(pal.vuGlow, 0.06 * bl));
+    ag.addColorStop(1, rgba(pal.vuGlow, 0));
+    ctx.fillStyle = ag; ctx.fillRect(x0 - w * 0.5, y0 - h * 0.6, w * 2, h * 2.2);
+    ctx.restore();
+
+    // bezel
+    roundRectP(x0, y0, w, h, 12);
+    var bg = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    bg.addColorStop(0, '#3a352f'); bg.addColorStop(0.5, '#211e1a'); bg.addColorStop(1, '#12100e');
+    ctx.fillStyle = bg; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,236,210,0.10)'; ctx.stroke();
+    ctx.save(); roundRectP(x0, y0, w, h, 12); ctx.clip();
+    for (var l = 0; l < 14; l++) {
+      ctx.fillStyle = 'rgba(255,240,220,' + (0.012 + 0.012 * Math.sin(l * 2.1)).toFixed(3) + ')';
+      ctx.fillRect(x0, y0 + l * 11 + 1, w, 1);
+    }
+    ctx.restore();
+
+    // face
+    ctx.save();
+    roundRectP(fx, fy, fw, fh, 7); ctx.clip();
+
+    var g1 = ctx.createLinearGradient(0, fy, 0, fy + fh);
+    g1.addColorStop(0, rgba(mix3(pal.vuGlow, [30, 14, 2], 0.62), 1));
+    g1.addColorStop(0.5, rgba(mix3(pal.vuGlow, [40, 18, 4], 0.38), 1));
+    g1.addColorStop(1, rgba(mix3(pal.vuGlow, [60, 26, 6], 0.22), 1));
+    ctx.fillStyle = g1; ctx.fillRect(fx, fy, fw, fh);
+    var g2 = ctx.createRadialGradient(px, fy + fh * 1.05, 4, px, fy + fh * 1.05, fw * 0.78);
+    g2.addColorStop(0, rgba(pal.vuHot, 0.85 * bl));
+    g2.addColorStop(0.45, rgba(pal.vuGlow, 0.42 * bl));
+    g2.addColorStop(1, rgba(pal.vuGlow, 0));
+    ctx.fillStyle = g2; ctx.fillRect(fx, fy, fw, fh);
+    var g3 = ctx.createRadialGradient(px, fy + fh * 0.52, fw * 0.25, px, fy + fh * 0.52, fw * 0.72);
+    g3.addColorStop(0, 'rgba(20,8,0,0)'); g3.addColorStop(0.72, 'rgba(20,8,0,0.10)'); g3.addColorStop(1, 'rgba(16,6,0,0.58)');
+    ctx.fillStyle = g3; ctx.fillRect(fx, fy, fw, fh);
+    for (var l2 = 0; l2 < fh; l2 += 3) {
+      ctx.fillStyle = 'rgba(255,240,210,0.018)';
+      ctx.fillRect(fx, fy + l2, fw, 1);
+    }
+
+    // scale (voltage-linear, like a real VU meter)
+    var ink = [58, 28, 8], red = [190, 36, 22];
+    var DBS = [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3];
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.1; ctx.strokeStyle = rgba(ink, 0.55);
+    ctx.beginPath(); ctx.arc(px, py, 121.5, -Math.PI / 2 + dbToAngle(-20), -Math.PI / 2 + dbToAngle(0)); ctx.stroke();
+    ctx.lineWidth = 2.2; ctx.strokeStyle = rgba(red, 0.82);
+    ctx.beginPath(); ctx.arc(px, py, 121.5, -Math.PI / 2 + dbToAngle(0), -Math.PI / 2 + dbToAngle(3)); ctx.stroke();
+
+    ctx.font = '700 7px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (var di = 0; di < DBS.length; di++) {
+      var db = DBS[di];
+      var a = dbToAngle(db);
+      var isRed = db > 0;
+      var r1 = 116, r2 = 131;
+      ctx.beginPath();
+      ctx.moveTo(px + Math.sin(a) * r1, py - Math.cos(a) * r1);
+      ctx.lineTo(px + Math.sin(a) * r2, py - Math.cos(a) * r2);
+      ctx.strokeStyle = rgba(isRed ? red : ink, 0.88);
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+      // minor ticks between labelled marks (half-dB feel)
+      var next = di < DBS.length - 1 ? DBS[di + 1] : null;
+      if (next !== null && next - db === 1) {
+        var am = dbToAngle(db + 0.5);
+        ctx.beginPath();
+        ctx.moveTo(px + Math.sin(am) * 126, py - Math.cos(am) * 126);
+        ctx.lineTo(px + Math.sin(am) * 131, py - Math.cos(am) * 131);
+        ctx.strokeStyle = rgba(isRed || next > 0 ? red : ink, 0.5);
+        ctx.lineWidth = 0.9; ctx.stroke();
+      }
+      ctx.fillStyle = rgba(isRed ? red : ink, 0.9);
+      ctx.fillText(db > 0 ? '+' + db : '' + db, px + Math.sin(a) * 102, py - Math.cos(a) * 102);
+    }
+
+    // face lettering
+    ctx.font = '700 15px Georgia, "Times New Roman", "DejaVu Serif", serif';
+    ctx.fillStyle = rgba(ink, 0.82);
+    ctx.fillText('VU', px, fy + fh - 28);
+    ctx.beginPath(); ctx.arc(fx + 22, fy + 21, 10, 0, TAU);
+    ctx.strokeStyle = rgba(ink, 0.75); ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = rgba(ink, 0.9); ctx.font = '700 9px Georgia, "Times New Roman", serif';
+    ctx.fillText(v.ch, fx + 22, fy + 21.5);
+    ctx.font = '600 5px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = rgba(ink, 0.55);
+    ctx.textAlign = 'right';
+    ctx.fillText('VINYL–VU · TYPE 1', fx + fw - 8, fy + 11);
+    ctx.textAlign = 'center';
+
+    // needle
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(v.ang);
+    ctx.fillStyle = 'rgba(40,14,0,0.30)';
+    ctx.beginPath(); ctx.moveTo(4.4, 10); ctx.lineTo(1.9, 10); ctx.lineTo(3.6, -134); ctx.lineTo(5.3, -134); ctx.closePath(); ctx.fill();
+    var ng = ctx.createLinearGradient(0, 8, 0, -134);
+    ng.addColorStop(0, '#0f0906'); ng.addColorStop(0.7, '#241509'); ng.addColorStop(1, '#3a2412');
+    ctx.fillStyle = ng;
+    ctx.beginPath();
+    ctx.moveTo(-2.4, 10); ctx.lineTo(2.4, 10); ctx.lineTo(0.7, -134); ctx.lineTo(-0.7, -134); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,230,190,0.28)'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(1.7, 8); ctx.lineTo(0.6, -133); ctx.stroke();
+    ctx.restore();
+
+    // glass cover sheen
+    var gl = ctx.createLinearGradient(fx, fy, fx + fw * 0.7, fy + fh);
+    gl.addColorStop(0, 'rgba(255,255,255,0.09)'); gl.addColorStop(0.35, 'rgba(255,255,255,0.02)'); gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gl; ctx.fillRect(fx, fy, fw, fh);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.beginPath(); ctx.moveTo(fx + fw * 0.08, fy); ctx.lineTo(fx + fw * 0.22, fy); ctx.lineTo(fx + fw * 0.02, fy + fh); ctx.lineTo(fx - fw * 0.12, fy + fh); ctx.closePath(); ctx.fill();
+
+    // inner frame shadow
+    roundRectP(fx, fy, fw, fh, 7);
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
+
+  /* =========================================================
+     vacuum tubes
+  ========================================================= */
+  function tubeGlassPath(tb) {
+    var cx = tb.x, by = tb.y, w = tb.w, h = tb.h, top = by - h, rr = w / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - rr, by);
+    ctx.lineTo(cx - rr, top + rr);
+    ctx.arc(cx, top + rr, rr, Math.PI, 0, false);
+    ctx.lineTo(cx + rr, by);
+    ctx.closePath();
+  }
+
+  function drawTube(tb, i) {
+    var cx = tb.x, by = tb.y, w = tb.w, h = tb.h, top = by - h, hw = w / 2;
+    var br = 0.82 + 0.10 * Math.sin(tSim * 0.52 + i * 2.1) + 0.045 * Math.sin(tSim * 1.31 + i * 1.1) + 0.025 * Math.sin(tSim * 3.7 + i * 0.5);
+    br *= state.playing ? 1 : 0.86;
+
+    var fyMid = top + h * 0.66;
+
+    // ambient halo (additive)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var h1 = ctx.createRadialGradient(cx, fyMid, 4, cx, fyMid, w * 1.15);
+    h1.addColorStop(0, rgba(pal.tube, 0.20 * br)); h1.addColorStop(0.5, rgba(pal.tube, 0.075 * br)); h1.addColorStop(1, rgba(pal.tube, 0));
+    ctx.fillStyle = h1; ctx.fillRect(cx - w * 1.2, fyMid - w * 1.2, w * 2.4, w * 2.4);
+    var h2 = ctx.createRadialGradient(cx, fyMid, 4, cx, fyMid, w * 2.3);
+    h2.addColorStop(0, rgba(pal.tube, 0.075 * br)); h2.addColorStop(1, rgba(pal.tube, 0));
+    ctx.fillStyle = h2; ctx.fillRect(cx - w * 2.4, fyMid - w * 2.4, w * 4.8, w * 4.8);
+    ctx.restore();
+
+    // glass body (dark tinted)
+    ctx.save();
+    tubeGlassPath(tb); ctx.clip();
+
+    // inner base glow
+    ctx.globalCompositeOperation = 'lighter';
+    var ig = ctx.createRadialGradient(cx, fyMid, 2, cx, fyMid, w * 0.66);
+    ig.addColorStop(0, rgba(pal.tubeCore, 0.50 * br));
+    ig.addColorStop(0.35, rgba(pal.tube, 0.30 * br));
+    ig.addColorStop(1, rgba(pal.tube, 0));
+    ctx.fillStyle = ig; ctx.fillRect(cx - hw, top, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // support rods
+    ctx.strokeStyle = 'rgba(188,180,162,0.26)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(cx - w * 0.33, top + h * 0.20); ctx.lineTo(cx - w * 0.33, by - 6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + w * 0.33, top + h * 0.20); ctx.lineTo(cx + w * 0.33, by - 6); ctx.stroke();
+
+    // anode plate
+    var ax = w * 0.27, ay1 = top + h * 0.25, ay2 = top + h * 0.57;
+    var ag = ctx.createLinearGradient(cx - ax, 0, cx + ax, 0);
+    ag.addColorStop(0, '#1b1916'); ag.addColorStop(0.25, '#423c34'); ag.addColorStop(0.55, '#2a2622'); ag.addColorStop(0.85, '#4a4339'); ag.addColorStop(1, '#181613');
+    ctx.fillStyle = ag;
+    roundRectP(cx - ax, ay1, ax * 2, ay2 - ay1, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,190,120,0.16)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(cx - ax * 0.42, ay1 + 6, 2, ay2 - ay1 - 12);
+    ctx.fillRect(cx + ax * 0.42 - 2, ay1 + 6, 2, ay2 - ay1 - 12);
+    // warm bounce on plate bottom
+    var pg = ctx.createLinearGradient(0, ay2 - 30, 0, ay2);
+    pg.addColorStop(0, rgba(pal.tube, 0)); pg.addColorStop(1, rgba(pal.tube, 0.30 * br));
+    ctx.fillStyle = pg; ctx.fillRect(cx - ax, ay2 - 30, ax * 2, 30);
+
+    // mica spacers
+    var mic = [[top + h * 0.225, w * 0.42], [top + h * 0.60, w * 0.42]];
+    for (var m = 0; m < 2; m++) {
+      ctx.beginPath(); ctx.ellipse(cx, mic[m][0], mic[m][1], 5.5, 0, 0, TAU);
+      ctx.fillStyle = 'rgba(206,196,176,0.20)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,220,0.20)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+
+    // filament (zigzag) + leads
+    var a = w * 0.135, yTopZ = top + h * 0.505, yBotZ = top + h * 0.84, nV = 7;
+    ctx.beginPath();
+    for (var k = 0; k <= nV * 2; k++) {
+      var yy = yBotZ - (k / (nV * 2)) * (yBotZ - yTopZ);
+      var xx = cx + (k % 2 ? a : -a);
+      if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    ctx.lineTo(cx - a, yBotZ); ctx.lineTo(cx - 7, by - 2);
+    ctx.moveTo(cx + a, yBotZ); ctx.lineTo(cx + 7, by - 2);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = rgba(pal.tube, 0.34 * br); ctx.lineWidth = 9; ctx.stroke();
+    ctx.strokeStyle = rgba(pal.tube, 0.42 * br); ctx.lineWidth = 4.6; ctx.stroke();
+    var fg = ctx.createLinearGradient(0, yTopZ, 0, yBotZ);
+    fg.addColorStop(0, rgba(mix3(pal.tubeCore, [255, 255, 255], 0.35), 0.95 * br));
+    fg.addColorStop(0.5, rgba(pal.tubeCore, 0.95 * br));
+    fg.addColorStop(1, rgba(mix3(pal.tube, pal.tubeCore, 0.45), 0.9 * br));
+    ctx.strokeStyle = fg; ctx.lineWidth = 2.3; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,250,236,' + (0.85 * br).toFixed(3) + ')'; ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.restore();
+
+    // glass edge shading (fresnel) + dome highlight
+    var eg = ctx.createLinearGradient(cx - hw, 0, cx + hw, 0);
+    eg.addColorStop(0, 'rgba(255,206,152,0.26)');
+    eg.addColorStop(0.08, 'rgba(255,180,110,0.06)');
+    eg.addColorStop(0.5, 'rgba(255,160,90,0.0)');
+    eg.addColorStop(0.92, 'rgba(255,180,110,0.05)');
+    eg.addColorStop(1, 'rgba(255,212,162,0.24)');
+    ctx.fillStyle = eg; ctx.fillRect(cx - hw, top, w, h);
+
+    // specular streaks
+    var s1 = ctx.createLinearGradient(0, top + h * 0.16, 0, by - 8);
+    s1.addColorStop(0, 'rgba(255,255,250,0.30)'); s1.addColorStop(0.25, 'rgba(255,250,240,0.14)'); s1.addColorStop(1, 'rgba(255,250,240,0.0)');
+    ctx.fillStyle = s1;
+    roundRectP(cx - w * 0.33, top + h * 0.16, 5.5, h * 0.72, 2.7); ctx.fill();
+    var s2 = ctx.createLinearGradient(0, top + h * 0.16, 0, by - 8);
+    s2.addColorStop(0, 'rgba(255,255,250,0.20)'); s2.addColorStop(0.4, 'rgba(255,250,240,0.05)'); s2.addColorStop(1, 'rgba(255,250,240,0)');
+    ctx.fillStyle = s2;
+    roundRectP(cx + w * 0.30, top + h * 0.20, 2.6, h * 0.66, 1.3); ctx.fill();
+    // dome glint
+    var dg = ctx.createRadialGradient(cx - w * 0.16, top + h * 0.075, 1, cx - w * 0.16, top + h * 0.075, w * 0.30);
+    dg.addColorStop(0, 'rgba(255,255,250,0.22)'); dg.addColorStop(1, 'rgba(255,255,250,0)');
+    ctx.fillStyle = dg; ctx.fillRect(cx - hw, top, w, h * 0.25);
+
+    ctx.restore(); // clip
+
+    // glass rim
+    tubeGlassPath(tb);
+    ctx.strokeStyle = 'rgba(255,220,180,0.30)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,248,236,0.42)'; ctx.lineWidth = 2.0; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(cx, top + hw, hw - 1.5, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
+    ctx.restore();
+
+    // socket base
+    var bw = w + 28, bx = cx - bw / 2, bh = 30;
+    var bgr = ctx.createLinearGradient(0, by, 0, by + bh);
+    bgr.addColorStop(0, '#2c241d'); bgr.addColorStop(0.35, '#191410'); bgr.addColorStop(1, '#0a0806');
+    ctx.fillStyle = bgr;
+    roundRectP(bx, by, bw, bh, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,196,130,0.30)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(bx + 6, by + 0.8); ctx.lineTo(bx + bw - 6, by + 0.8); ctx.stroke();
+    var bl2 = ctx.createLinearGradient(0, by, 0, by + 14);
+    bl2.addColorStop(0, rgba(pal.tube, 0.30 * br)); bl2.addColorStop(1, rgba(pal.tube, 0));
+    ctx.fillStyle = bl2;
+    roundRectP(bx + 2, by + 1.5, bw - 4, 14, 4); ctx.fill();
+    // gold band + screws
+    ctx.fillStyle = 'rgba(196,156,86,0.34)';
+    ctx.fillRect(bx + 4, by + bh - 6.5, bw - 8, 1.6);
+    ctx.fillStyle = 'rgba(210,190,150,0.30)';
+    ctx.beginPath(); ctx.arc(bx + 11, by + 15, 2.2, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(bx + bw - 11, by + 15, 2.2, 0, TAU); ctx.fill();
+  }
+
+  /* =========================================================
+     WebAudio — procedural LP crackle + lo-fi chord pad (default OFF)
+  ========================================================= */
+  var AC = null, master = null, analyser = null, musicBus = null, padFilter = null, bassFilter = null, hissGain = null, noiseBuf = null, lfoWowOut = null;
+  var schedTimer = null, nextStep = -1, audioT0 = 0, crackleAcc = 0, lastLook = 0;
+  var CRACKLE_RATE = 7.5;
+  var rmsBuf = null;
+
+  function initAudio() {
+    if (AC) return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    AC = new Ctx();
+    master = AC.createGain(); master.gain.value = 0.0001;
+    analyser = AC.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.35;
+    master.connect(analyser); analyser.connect(AC.destination);
+
+    musicBus = AC.createGain(); musicBus.gain.value = 0.0001; musicBus.connect(master);
+
+    var sr = AC.sampleRate, len = Math.floor(sr * 4);
+    noiseBuf = AC.createBuffer(1, len, sr);
+    var d = noiseBuf.getChannelData(0), b0 = 0, b1 = 0, b2 = 0, i, w;
+    for (i = 0; i < len; i++) {
+      w = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913;
+      d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.235;
+    }
+
+    // surface hiss (groove noise)
+    var hs = AC.createBufferSource(); hs.buffer = noiseBuf; hs.loop = true;
+    var hhp = AC.createBiquadFilter(); hhp.type = 'highpass'; hhp.frequency.value = 1300;
+    var hlp = AC.createBiquadFilter(); hlp.type = 'lowpass'; hlp.frequency.value = 6500;
+    hissGain = AC.createGain(); hissGain.gain.value = 0.011;
+    hs.connect(hhp); hhp.connect(hlp); hlp.connect(hissGain); hissGain.connect(musicBus); hs.start();
+    var wow = AC.createOscillator(); wow.frequency.value = 0.556;
+    var wowG = AC.createGain(); wowG.gain.value = 0.004;
+    wow.connect(wowG); wowG.connect(hissGain.gain); wow.start();
+
+    // gentle tape wow on pitch (cents)
+    var lw = AC.createOscillator(); lw.frequency.value = 0.31;
+    lfoWowOut = AC.createGain(); lfoWowOut.gain.value = 5;
+    lw.connect(lfoWowOut); lw.start();
+
+    padFilter = AC.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 760; padFilter.Q.value = 0.5;
+    padFilter.connect(musicBus);
+    bassFilter = AC.createBiquadFilter(); bassFilter.type = 'lowpass'; bassFilter.frequency.value = 260; bassFilter.Q.value = 0.4;
+    bassFilter.connect(musicBus);
+    rmsBuf = new Uint8Array(analyser.fftSize);
+  }
+
+  function playChord(notes, t, dur) {
+    var g = AC.createGain();
+    var atk = Math.min(1.25, dur * 0.42);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(1, t + atk);
+    g.gain.setValueAtTime(1, Math.max(t + atk + 0.01, t + dur - 1.35));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.25);
+    g.connect(padFilter);
+    for (var i = 0; i < notes.length; i++) {
+      for (var k = 0; k < 2; k++) {
+        var o = AC.createOscillator();
+        o.type = k === 0 ? 'triangle' : 'sine';
+        o.frequency.value = mtof(notes[i]);
+        o.detune.value = (k === 0 ? -3 : 4) + (Math.random() * 2 - 1) * 1.5;
+        lfoWowOut.connect(o.detune);
+        var og = AC.createGain();
+        og.gain.value = k === 0 ? 0.030 : 0.022;
+        o.connect(og); og.connect(g);
+        o.start(t); o.stop(t + dur + 0.45);
+        (function (osc) { osc.onended = function () { try { lfoWowOut.disconnect(osc.detune); } catch (e) {} }; })(o);
+      }
+    }
+    // sub octave root glow
+    var sub = AC.createOscillator(); sub.type = 'sine';
+    sub.frequency.value = mtof(notes[0] - 12); sub.detune.value = 2;
+    var sg = AC.createGain(); sg.gain.value = 0.045;
+    sub.connect(sg); sg.connect(g);
+    sub.start(t); sub.stop(t + dur + 0.45);
+  }
+
+  function playBass(midi, t, dur) {
+    var o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = mtof(midi);
+    var o2 = AC.createOscillator(); o2.type = 'triangle'; o2.frequency.value = mtof(midi + 12);
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.20, t + 0.035);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    var g2 = AC.createGain(); g2.gain.value = 0.32;
+    o.connect(g); o2.connect(g2); g2.connect(g);
+    g.connect(bassFilter);
+    o.start(t); o.stop(t + dur + 0.05); o2.start(t); o2.stop(t + dur + 0.05);
+  }
+
+  function playBrush(t) {
+    var s = AC.createBufferSource(); s.buffer = noiseBuf;
+    var f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1650; f.Q.value = 0.6;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.075, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    s.connect(f); f.connect(g); g.connect(musicBus);
+    s.start(t, Math.random() * 3.2, 0.22);
+  }
+
+  function playHat(t, vel) {
+    var s = AC.createBufferSource(); s.buffer = noiseBuf;
+    var f = AC.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6800;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.018 * vel, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.038);
+    s.connect(f); f.connect(g); g.connect(musicBus);
+    s.start(t, Math.random() * 3.5, 0.06);
+  }
+
+  function playTick(t) {
+    var s = AC.createBufferSource(); s.buffer = noiseBuf;
+    var f = AC.createBiquadFilter();
+    var big = Math.random() < 0.07;
+    f.type = big ? 'lowpass' : 'bandpass';
+    f.frequency.value = big ? 900 + Math.random() * 1500 : 1400 + Math.random() * 4200;
+    f.Q.value = 1.2 + Math.random() * 2.6;
+    var g = AC.createGain();
+    var amp = big ? 0.07 + Math.random() * 0.08 : 0.022 + Math.pow(Math.random(), 3) * 0.085;
+    var dur = big ? 0.02 + Math.random() * 0.025 : 0.004 + Math.random() * 0.018;
+    g.gain.setValueAtTime(amp, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(musicBus);
+    s.start(t, Math.random() * 3.6, dur + 0.02);
+  }
+
+  function scheduleStep(k, t) {
+    var th = THEMES[state.theme];
+    var step = ((k % 16) + 16) % 16;
+    var chordIdx = ((Math.floor(k / 16) % 4) + 4) % 4;
+    var chord = th.chords[chordIdx];
+    if (step === 0) playChord(chord, t, 16 * STEP_DUR);
+    if (step === 0) playBass(th.bass[chordIdx], t, 1.15);
+    if (step === 4) playBass(th.bass[chordIdx] + 7, t, 0.55);
+    if (step === 8) playBass(th.bass[chordIdx], t, 1.0);
+    if (step === 14) playBass(th.bass[chordIdx] + 5, t, 0.35);
+    if (step === 4 || step === 12) playBrush(t);
+    if (step % 2 === 0) playHat(t, step % 4 === 0 ? 1.0 : 0.55);
+    else playHat(t + STEP_DUR * 0.0, 0.35);
+  }
+
+  function scheduleLoop() {
+    if (!AC || !state.soundOn || !state.playing) return;
+    var now = AC.currentTime;
+    var look = now + 0.30;
+    if (nextStep < 0) {
+      var beatNow = grooveT / BEAT;
+      audioT0 = now - beatNow * BEAT;
+      nextStep = Math.ceil(beatNow * 2);
+      lastLook = now;
+    }
+    while (nextStep >= 0) {
+      var tStep = audioT0 + nextStep * STEP_DUR;
+      if (tStep > look) break;
+      if (tStep >= now - 0.06) scheduleStep(nextStep, Math.max(tStep, now + 0.001));
+      nextStep++;
+    }
+    // crackle ticks
+    var span = Math.max(0, look - lastLook); lastLook = look;
+    crackleAcc += CRACKLE_RATE * span;
+    while (crackleAcc >= 1) {
+      crackleAcc -= 1;
+      var tt = now + Math.random() * 0.30;
+      playTick(tt);
+    }
+  }
+
+  function audioRms() {
+    if (!analyser) return 0;
+    analyser.getByteTimeDomainData(rmsBuf);
+    var s = 0;
+    for (var i = 0; i < rmsBuf.length; i++) { var v = (rmsBuf[i] - 128) / 128; s += v * v; }
+    return Math.sqrt(s / rmsBuf.length);
+  }
+
+  function syncAudioRunning() {
+    if (!AC) return;
+    var run = state.soundOn && state.playing;
+    var now = AC.currentTime;
+    musicBus.gain.cancelScheduledValues(now);
+    musicBus.gain.setValueAtTime(Math.max(0.0001, musicBus.gain.value), now);
+    if (run) {
+      musicBus.gain.linearRampToValueAtTime(1, now + 0.35);
+      var beatNow = grooveT / BEAT;
+      audioT0 = now - beatNow * BEAT;
+      nextStep = Math.ceil(beatNow * 2);
+      lastLook = now;
+      // catch-up chord when resuming mid-progression
+      var rem = (16 - (nextStep % 16)) % 16;
+      if (rem > 0) {
+        var chord = THEMES[state.theme].chords[((Math.floor(nextStep / 16) % 4) + 4) % 4];
+        var durLeft = Math.min(8 * BEAT, Math.max(1.4, rem * STEP_DUR + 0.1));
+        playChord(chord, now + 0.05, durLeft);
+      }
+      if (!schedTimer) schedTimer = setInterval(scheduleLoop, 110);
+      scheduleLoop();
+    } else {
+      musicBus.gain.linearRampToValueAtTime(0.0001, now + 0.28);
+      nextStep = -1;
+      if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+    }
+  }
+
+  function setSound(on) {
+    if (on) initAudio();
+    if (!AC) { state.soundOn = false; updatePlayUI(); return; }
+    state.soundOn = on;
+    var t0 = AC.currentTime;
+    if (on) {
+      if (AC.state === 'suspended') { try { AC.resume(); } catch (e) {} }
+      master.gain.cancelScheduledValues(t0);
+      master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t0);
+      master.gain.linearRampToValueAtTime(0.9, t0 + 0.5);
+    } else {
+      master.gain.cancelScheduledValues(t0);
+      master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t0);
+      master.gain.linearRampToValueAtTime(0.0001, t0 + 0.3);
+    }
+    syncAudioRunning();
+    updatePlayUI();
+  }
+
+  /* =========================================================
+     DOM UI
+  ========================================================= */
+  var uiBar = document.getElementById('uiBar');
+  var clockEl = document.getElementById('clock');
+  var clockDateEl = document.getElementById('clockDate');
+  var themeNameEl = document.getElementById('themeName');
+  var themeChips = Array.prototype.slice.call(document.querySelectorAll('.chip.theme'));
+  var playChip = document.getElementById('playChip');
+  var playTxt = document.getElementById('playTxt');
+  var soundChip = document.getElementById('soundChip');
+  var soundTxt = document.getElementById('soundTxt');
+  var hideTimer = null;
+
+  function showUI() {
+    uiBar.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiBar.classList.add('hide'); }, 3500);
+  }
+
+  function updatePlayUI() {
+    playTxt.textContent = state.playing ? '재생 중' : '일시정지';
+    playChip.classList.toggle('active', state.playing);
+    soundTxt.textContent = state.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+    soundChip.classList.toggle('on', state.soundOn);
+  }
+
+  function updateThemeDOM() {
+    var th = THEMES[state.theme];
+    document.documentElement.style.setProperty('--acc', th.accent.join(','));
+    themeNameEl.textContent = th.name;
+    document.title = '💿 Vinyl · VU — ' + th.name;
+    for (var i = 0; i < themeChips.length; i++) themeChips[i].classList.toggle('active', Number(themeChips[i].dataset.t) === state.theme);
+  }
+
+  function setTheme(i) {
+    i = ((i % THEMES.length) + THEMES.length) % THEMES.length;
+    if (i === state.theme) return;
+    palFrom = clonePal(pal);
+    state.theme = i;
+    themeT = 0;
+    updateThemeDOM();
+  }
+
+  function setPlaying(p) {
+    if (state.playing === p) return;
+    state.playing = p;
+    updatePlayUI();
+    syncAudioRunning();
+  }
+  function togglePlay() { setPlaying(!state.playing); }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function updateClock() {
+    var now = new Date();
+    try {
+      var tf = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+      var df = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short', month: 'short', day: '2-digit' });
+      clockEl.textContent = tf.format(now);
+      clockDateEl.textContent = df.format(now).replace(',', ' ·').toUpperCase();
+    } catch (e) {
+      clockEl.textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+      clockDateEl.textContent = '';
+    }
+  }
+
+  themeChips.forEach(function (c) {
+    c.addEventListener('click', function (e) { e.stopPropagation(); setTheme(Number(c.dataset.t)); showUI(); });
+  });
+  playChip.addEventListener('click', function (e) { e.stopPropagation(); togglePlay(); showUI(); });
+  soundChip.addEventListener('click', function (e) { e.stopPropagation(); setSound(!state.soundOn); showUI(); });
+
+  window.addEventListener('keydown', function (e) {
+    showUI();
+    var k = e.key;
+    if (k === '1') setTheme(0);
+    else if (k === '2') setTheme(1);
+    else if (k === '3') setTheme(2);
+    else if (k === 'ArrowLeft') { setTheme(state.theme - 1); e.preventDefault(); }
+    else if (k === 'ArrowRight') { setTheme(state.theme + 1); e.preventDefault(); }
+    else if (k === ' ' || e.code === 'Space' || k === 'p' || k === 'P') { togglePlay(); e.preventDefault(); }
+    else if (k === 'm' || k === 'M') { setSound(!state.soundOn); }
+  });
+  window.addEventListener('pointerdown', function (e) {
+    showUI();
+    if (e.target && e.target.closest && e.target.closest('.chips')) return;
+    togglePlay();
+  });
+  window.addEventListener('pointermove', function () { showUI(); });
+
+  /* =========================================================
+     main loop
+  ========================================================= */
+  var lastTs = 0, rafId = 0, tSim = 0;
+
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+    if (!lastTs) lastTs = ts;
+    if (ts - lastTs < FRAME_MS) return;
+    var dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    if (dt > 0.08) dt = 0.08;
+    tSim += dt;
+    if (state.playing) grooveT += dt;
+
+    // theme colour lerp
+    if (themeT < 1) {
+      themeT = Math.min(1, themeT + dt / 1.1);
+      var kk = smooth(themeT), tgt = THEMES[state.theme];
+      for (var i = 0; i < PAL_KEYS.length; i++) {
+        var key = PAL_KEYS[i];
+        pal[key] = mix3(palFrom[key], tgt[key], kk);
+      }
+    }
+
+    // platter inertia
+    if (state.playing) omega += (OMEGA_T - omega) * (1 - Math.exp(-dt * 5.0));
+    else omega *= Math.exp(-dt * 1.6);
+    if (!state.playing && omega < 0.025) omega = 0;
+    rot += omega * dt;
+
+    // tonearm spring
+    var armTarget = state.playing ? 1 : 0;
+    var armAcc = (armTarget - armP) * (ARM_W * ARM_W) - armV * (2 * ARM_Z * ARM_W);
+    armV += armAcc * dt;
+    armP += armV * dt;
+    if (armP < -0.03) { armP = -0.03; if (armV < 0) armV = 0; }
+    if (armP > 1.03) { armP = 1.03; if (armV > 0) armV = 0; }
+
+    updateVU(dt);
+    render();
+  }
+
+  function render() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, cw, ch);
+    ctx.setTransform(PX, 0, 0, PX, ox * DPR, oy * DPR);
+    drawRecord();
+    drawTonearm();
+    drawVU(VU[0], 0);
+    drawVU(VU[1], 1);
+    drawTube(TUBES[0], 0);
+    drawTube(TUBES[1], 1);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+      if (AC && AC.state === 'running') { try { AC.suspend(); } catch (e) {} }
+    } else {
+      if (!rafId) { lastTs = 0; rafId = requestAnimationFrame(loop); }
+      if (AC && state.soundOn && state.playing) {
+        try { AC.resume(); } catch (e) {}
+        if (!schedTimer) schedTimer = setInterval(scheduleLoop, 110);
+        lastLook = AC.currentTime;
+      }
+    }
+  });
+  window.addEventListener('resize', function () { resize(); render(); });
+
+  /* debug hook (read-only state for QA) */
+  window.__vinylVU = function () {
+    return {
+      playing: state.playing, soundOn: state.soundOn, theme: state.theme, themeName: THEMES[state.theme].name,
+      rot: rot, omega: omega, armP: armP, armAngle: armRest + (armPlay - armRest) * smooth(clamp(armP, 0, 1)),
+      needleL: VU[0].ang, needleR: VU[1].ang, dbL: lastDb[0], dbR: lastDb[1],
+      anglePeg: A_PEG, angleMinus20: -A_MAX, anglePlus: A_MAX,
+      audioState: AC ? AC.state : 'none', rms: audioRms(), t: tSim
+    };
+  };
+
+  /* =========================================================
+     init
+  ========================================================= */
+  resize();
+  buildGrooves();
+  computeArm();
+  updateThemeDOM();
+  updatePlayUI();
+  updateClock();
+  setInterval(updateClock, 1000);
+  showUI();
+  rafId = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
