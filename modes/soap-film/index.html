@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🫧 검어지는 비누막 — Soap Film</title>
+<style>
+  :root { --acc: 190, 220, 255; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000; color: #eef5ff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: 7.5vw; top: 7.5vh; z-index: 5;
+    display: flex; align-items: center; gap: 9px;
+    font-size: clamp(10px, 0.85vw, 14px); font-weight: 700; letter-spacing: 0.28em;
+    color: rgba(var(--acc), 0.42);
+    text-shadow: 0 0 14px rgba(var(--acc), 0.18);
+    pointer-events: none; white-space: nowrap;
+  }
+  .ui-title .ico { font-size: 1.15em; letter-spacing: 0; opacity: 0.82; }
+
+  .ui-meta {
+    position: fixed; right: 7.5vw; top: 7.3vh; z-index: 5;
+    text-align: right; pointer-events: none; white-space: nowrap;
+  }
+  .ui-meta .big {
+    font: 400 clamp(19px, 1.8vw, 29px)/1.05 Georgia, "Times New Roman", "DejaVu Serif", serif;
+    letter-spacing: 0.05em; color: rgba(232, 242, 255, 0.78);
+    text-shadow: 0 0 16px rgba(var(--acc), 0.18);
+  }
+  .ui-meta .big b { font-weight: 400; color: rgba(var(--acc), 0.94); }
+  .ui-meta .sub {
+    margin-top: 4px;
+    font: 600 clamp(9px, 0.7vw, 11.5px)/1.4 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.18em; color: rgba(var(--acc), 0.44);
+  }
+  .ui-meta .sub .sim { color: rgba(255, 198, 120, 0.8); }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; justify-content: center;
+    padding: 0 7.5vw 8.2vh;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.15vw, 18px);
+    border-radius: 999px;
+    background: rgba(6, 10, 16, 0.52);
+    border: 1px solid rgba(var(--acc), 0.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: clamp(10px, 0.84vw, 14px); font-weight: 600;
+    color: rgba(238, 245, 255, 0.46); white-space: nowrap;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; letter-spacing: 0.05em;
+    border: 1px solid rgba(238, 245, 255, 0.26); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.7;
+  }
+  .chip.sound.on { color: rgba(255, 224, 170, 0.94); }
+  .chip.sound.on i { border-color: rgba(255, 190, 110, 0.8); color: rgba(255, 214, 160, 0.95); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(var(--acc), 0.18); margin: 0 3px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="ui-title"><span class="ico">🫧</span>SOAP FILM</div>
+
+<div class="ui-meta">
+  <div class="big">G <b id="gTxt">1.0×</b> · <b id="tTxt">0s</b></div>
+  <div class="sub" id="metaSub">THIN-FILM 650·540·445 nm</div>
+</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip"><i>← →</i>입김</span>
+    <span class="chip" id="gravChip"><i>↑ ↓</i>중력 <b id="gravTxt">1.0×</b></span>
+    <span class="sep"></span>
+    <span class="chip" id="newChip"><i>OK</i>새 막 뜨기</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>M</i><span id="soundTxt">🔇 소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     🫧 검어지는 비누막 — 박막 간섭(WebGL 셰이더, Canvas2D 폴백)
+     중력 → 위에서부터 얇아져 검게(#000) 벽에 녹아 사라짐 → 팡!
+     ========================================================= */
+  var cv = document.getElementById('stage');
+  var W = 0, H = 0, DPR = 1, U = 1;
+  var TAU = Math.PI * 2;
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  var lerp = function (a, b, t) { return a + (b - a) * t; };
+
+  var D0 = 620.0;        // 신선한 막 두께 스케일 (nm)
+  var ASPECT = 0;
+  var film = { x: 0, y: 0, w: 0, h: 0 }; // CSS px
+
+  var state = {
+    gravity: 1.0,
+    drain: 0,
+    drainDur: 22.0,     // 중력 1.0에서 막 수명(초)
+    seed: 1.37,
+    phase: 'film',      // 'film' | 'popped'
+    popT: -1,
+    popC: { x: 0, y: 0 },
+    spawn: 1,
+    popCount: 0,
+    age: 0,
+    soundOn: false,
+    puff: { x: 0, y: 0, s: 0, r: 0.05 },
+    tSim: 0,
+    frame: 0
+  };
+
+  /* ---------------- layout ---------------- */
+  function layout() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    U = H / 720;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    // 막 영역: 가장자리 9~11% 여백 (벽면 테두리 은폐)
+    var fw = W * 0.82, fh = H * 0.74;
+    film = { x: (W - fw) / 2, y: (H - fh) / 2, w: fw, h: fh };
+    ASPECT = fw / fh;
+    if (renderer === 'webgl') {
+      gl.viewport(0, 0, cv.width, cv.height);
+    }
+    if (renderer === '2d') setup2D();
+  }
+
+  /* =========================================================
+     렌더러 결정: WebGL → 실패 시 Canvas2D 폴백
+     ========================================================= */
+  var gl = null, prog = null, uni = {}, renderer = 'none';
+  var glCtx = null;
+
+  var VERT = [
+    'attribute vec2 a_pos;',
+    'void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }'
+  ].join('\n');
+
+  var FRAG = [
+    'precision highp float;',
+    'uniform vec2 u_res;',
+    'uniform vec4 u_film;',
+    'uniform float u_time, u_drain, u_popT, u_filmAlive, u_spawn, u_seed;',
+    'uniform vec4 u_puff;',
+    'uniform vec2 u_popC;',
+    'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
+    'float vnoise(vec2 p){',
+    '  vec2 i = floor(p), f = fract(p);',
+    '  vec2 u = f*f*(3.0-2.0*f);',
+    '  return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), u.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), u.x), u.y);',
+    '}',
+    'float fbm(vec2 p){',
+    '  float v = 0.0, a = 0.5;',
+    '  for(int i=0;i<4;i++){ v += a*vnoise(p); p = p*2.03 + vec2(17.3, 9.1); a *= 0.5; }',
+    '  return v;',
+    '}',
+    'float sdRoundBox(vec2 p, vec2 b, float r){',
+    '  vec2 q = abs(p) - b + r;',
+    '  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;',
+    '}',
+    'float swirl(vec2 q, float t, float sd){',
+    '  vec2 w = vec2(fbm(q*1.2 + vec2(0.0, t*0.07) + sd), fbm(q*1.2 + vec2(5.2 + sd, -t*0.05)));',
+    '  return fbm(q*2.1 + w*2.2 + vec2(t*0.045, -t*0.16 + sd*0.37));',
+    '}',
+    'void main(){',
+    '  vec2 px = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);',
+    '  vec2 c = u_film.xy + u_film.zw * 0.5;',
+    '  float halfH = u_film.w * 0.5;',
+    '  float aspect = u_film.z / u_film.w;',
+    '  vec2 q = (px - c) / halfH;',
+    '  float mask = smoothstep(0.024, -0.010, sdRoundBox(q, vec2(aspect, 1.0), 0.15));',
+    '  vec3 col = vec3(0.0);',
+    '  if (u_filmAlive > 0.5) {',
+    '    float y = clamp(q.y*0.5 + 0.5, 0.0, 1.0);',
+    '    float R = clamp(1.0 - u_drain, 0.0, 1.0);',
+    '    float t = u_time;',
+    '    float sw = swirl(q, t, u_seed);',
+    '    float st = fbm(vec2(q.x*4.0 + sw*1.3 + u_seed, q.y*0.9 - t*0.16));',
+    '    float nm = 600.0 * ((0.30 + 1.00*y) * R + 0.016);',
+    '    nm += (sw - 0.50) * 310.0 * (0.25 + 0.75*R);',
+    '    nm += (st - 0.50) * 160.0 * (0.30 + 0.70*R);',
+    '    float pd = length(q - u_puff.xy);',
+    '    float pk = u_puff.z * exp(-pd*pd / max(0.03, u_puff.w));',
+    '    nm *= (1.0 - 0.92*pk);',
+    '    nm = max(nm, 0.0);',
+    '    vec3 lam = vec3(650.0, 540.0, 445.0);',
+    '    vec3 ph = 6.2831853 * 1.33 * nm / lam;',
+    '    vec3 rgb = sin(ph); rgb = rgb * rgb;',
+    '    rgb = pow(rgb, vec3(1.12));',
+    '    float lum = dot(rgb, vec3(0.30, 0.55, 0.15));',
+    '    rgb = mix(rgb, vec3(lum), 0.12);',
+    '    float lightV = fbm(q*1.05 + vec2(t*0.05, -t*0.10) + 8.2 + u_seed);',
+    '    float lit = 0.48 + 0.64*lightV;',
+    '    rgb *= lit * 0.95;',
+    '    float spec = pow(fbm(q*2.2 + vec2(-t*0.06, t*0.04) + 2.1 + u_seed), 3.5);',
+    '    rgb += vec3(0.82, 0.90, 1.0) * spec * 0.30 * R;',
+    '    float alive = smoothstep(8.0, 34.0, nm);',
+    '    col = rgb * alive * mask * u_spawn;',
+    '  }',
+    '  if (u_popT >= 0.0 && u_popT < 1.0) {',
+    '    float pt = u_popT;',
+    '    float e = 1.0 - pow(1.0 - pt, 3.0);',
+    '    vec2 dq = q - u_popC;',
+    '    float r = length(dq);',
+    '    float rad = e * 2.45;',
+    '    float z = (r - rad) / 0.05;',
+    '    float band = exp(-z*z);',
+    '    float a = (1.0 - pt);',
+    '    float core = exp(-r*r / (0.04 + 0.45*pt)) * (1.0 - pt);',
+    '    col += (band * 0.85 + core * 0.95) * a * mask * vec3(0.84, 0.94, 1.0);',
+    '    for (int i=0;i<20;i++){',
+    '      float fi = float(i);',
+    '      float ang = hash(vec2(fi, u_seed + 3.0)) * 6.2831853;',
+    '      float sp = 0.5 + 0.8 * hash(vec2(fi*1.7, 1.0));',
+    '      vec2 dp = vec2(cos(ang), sin(ang)) * rad * sp + vec2(0.0, 0.5*pt*pt);',
+    '      float dd = length(dq - dp);',
+    '      float sz = 0.020 + 0.018 * hash(vec2(fi, 5.0));',
+    '      float dotm = exp(-dd*dd / (sz*sz));',
+    '      vec3 dc = vec3(0.55) + 0.45 * sin(fi*1.9 + vec3(0.0, 2.1, 4.2));',
+    '      col += dc * dotm * a * mask * 0.95;',
+    '    }',
+    '  }',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  function initWebGL() {
+    try {
+      glCtx = cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false })
+           || cv.getContext('experimental-webgl', { alpha: false });
+      if (!glCtx) return false;
+      gl = glCtx;
+      var sh = function (type, src) {
+        var s = gl.createShader(type);
+        gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+        return s;
+      };
+      var vs = sh(gl.VERTEX_SHADER, VERT);
+      var fs = sh(gl.FRAGMENT_SHADER, FRAG);
+      prog = gl.createProgram();
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      var buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      var loc = gl.getAttribLocation(prog, 'a_pos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      ['u_res', 'u_film', 'u_time', 'u_drain', 'u_popT', 'u_filmAlive', 'u_spawn', 'u_seed', 'u_puff', 'u_popC']
+        .forEach(function (n) { uni[n] = gl.getUniformLocation(prog, n); });
+      return true;
+    } catch (e) {
+      window.__glErr = String(e && e.message || e);
+      gl = null; glCtx = null; prog = null;
+      return false;
+    }
+  }
+
+  /* =========================================================
+     Canvas2D 폴백 렌더러 (같은 박막 간섭 모델, 저해상도)
+     ========================================================= */
+  var ctx2d = null, fbCv = document.createElement('canvas'), fbCtx = null, fbImg = null, fb32 = null, fbW = 0, fbH = 0;
+  function hash2(x, y) {
+    var s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  }
+  function vnoise(x, y) {
+    var ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    var ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    var a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+  }
+  function fbm2(x, y) {
+    var v = 0, a = 0.5;
+    for (var i = 0; i < 4; i++) { v += a * vnoise(x, y); x = x * 2.03 + 17.3; y = y * 2.03 + 9.1; a *= 0.5; }
+    return v;
+  }
+  function swirl2(qx, qy, t, sd) {
+    var wx = fbm2(qx * 1.2 + sd, qy * 1.2 + t * 0.07);
+    var wy = fbm2(qx * 1.2 + 5.2 + sd, qy * 1.2 - t * 0.05);
+    return fbm2(qx * 2.1 + wx * 2.2 + t * 0.045, qy * 2.1 + wy * 2.2 - t * 0.16 + sd * 0.37);
+  }
+  function sdRoundBox2(px, py, bx, by, r) {
+    var qx = Math.abs(px) - bx + r, qy = Math.abs(py) - by + r;
+    return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - r;
+  }
+  function setup2D() {
+    if (!ctx2d) ctx2d = cv.getContext('2d', { alpha: false });
+    ctx2d.setTransform(DPR, 0, 0, DPR, 0, 0);
+    fbW = 230;
+    fbH = Math.max(60, Math.round(fbW / ASPECT));
+    fbCv.width = fbW; fbCv.height = fbH;
+    fbCtx = fbCv.getContext('2d');
+    fbImg = fbCtx.createImageData(fbW, fbH);
+    fb32 = new Uint32Array(fbImg.data.buffer);
+  }
+  function renderFallback() {
+    var aspect = ASPECT, t = state.tSim, sd = state.seed;
+    var alive = state.phase === 'film';
+    var R = clamp(1 - state.drain, 0, 1);
+    var pts = (state.drain * state.drainDur) ? 0 : 0;
+    // 위상을 반드시 동일하게 유지: 시간은 state.tSim
+    var puff = state.puff;
+    for (var iy = 0; iy < fbH; iy++) {
+      var qy = ((iy + 0.5) / fbH) * 2 - 1;
+      var y01 = clamp(qy * 0.5 + 0.5, 0, 1);
+      for (var ix = 0; ix < fbW; ix++) {
+        var qx = ((ix + 0.5) / fbW) * 2 * aspect - aspect;
+        var idx = iy * fbW + ix;
+        var sdw = sdRoundBox2(qx, qy, aspect, 1.0, 0.15);
+        var mask = clamp((0.024 - sdw) / 0.036, 0, 1);
+        var r = 0, g = 0, b = 0;
+        if (alive && mask > 0.001) {
+          var sw = swirl2(qx, qy, t, sd);
+          var st = fbm2(qx * 4.0 + sw * 1.3 + sd, qy * 0.9 - t * 0.16);
+          var nm = 600 * ((0.30 + 1.00 * y01) * R + 0.016);
+          nm += (sw - 0.50) * 310 * (0.25 + 0.75 * R);
+          nm += (st - 0.50) * 160 * (0.30 + 0.70 * R);
+          var ddx = qx - puff.x, ddy = qy - puff.y;
+          var pk = puff.s * Math.exp(-(ddx * ddx + ddy * ddy) / Math.max(0.03, puff.r));
+          nm *= (1 - 0.92 * pk);
+          if (nm < 0) nm = 0;
+          var phR = TAU * 1.33 * nm / 650, phG = TAU * 1.33 * nm / 540, phB = TAU * 1.33 * nm / 445;
+          r = Math.pow(Math.sin(phR), 2); g = Math.pow(Math.sin(phG), 2); b = Math.pow(Math.sin(phB), 2);
+          r = Math.pow(r, 1.12); g = Math.pow(g, 1.12); b = Math.pow(b, 1.12);
+          var lum = 0.30 * r + 0.55 * g + 0.15 * b;
+          r = r * 0.88 + lum * 0.12; g = g * 0.88 + lum * 0.12; b = b * 0.88 + lum * 0.12;
+          var lightV = fbm2(qx * 1.05 + t * 0.05 + 8.2 + sd, qy * 1.05 - t * 0.10);
+          var lit = (0.48 + 0.64 * lightV) * 0.95;
+          r *= lit; g *= lit; b *= lit;
+          var spec = Math.pow(fbm2(qx * 2.2 - t * 0.06 + 2.1 + sd, qy * 2.2 + t * 0.04), 3.5) * 0.30 * R;
+          r += 0.82 * spec; g += 0.90 * spec; b += 1.0 * spec;
+          var al = clamp((nm - 8) / 26, 0, 1);
+          var k = mask * al * state.spawn;
+          r *= k; g *= k; b *= k;
+        }
+        fb32[idx] = (255 << 24) | ((Math.min(255, b * 255) | 0) << 16) | ((Math.min(255, g * 255) | 0) << 8) | (Math.min(255, r * 255) | 0);
+      }
+    }
+    fbCtx.putImageData(fbImg, 0, 0);
+    ctx2d.fillStyle = '#000';
+    ctx2d.fillRect(0, 0, W, H);
+    ctx2d.imageSmoothingEnabled = true;
+    ctx2d.drawImage(fbCv, film.x, film.y, film.w, film.h);
+
+    // 팡! 고리·물방울
+    if (state.popT >= 0 && state.popT < 1) {
+      var pt = state.popT;
+      var e = 1 - Math.pow(1 - pt, 3);
+      var halfH = film.h / 2;
+      var cx = film.x + film.w / 2 + state.popC.x * halfH;
+      var cy = film.y + film.h / 2 + state.popC.y * halfH;
+      var maxR = 2.45 * halfH;
+      ctx2d.save();
+      ctx2d.beginPath();
+      roundRectPath(ctx2d, film.x, film.y, film.w, film.h, 0.15 * halfH);
+      ctx2d.clip();
+      ctx2d.globalCompositeOperation = 'lighter';
+      // 중심 잔광
+      var cg = ctx2d.createRadialGradient(cx, cy, 0, cx, cy, (0.25 + 0.6 * pt) * halfH);
+      cg.addColorStop(0, 'rgba(215,238,255,' + (0.95 * (1 - pt)).toFixed(3) + ')');
+      cg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx2d.fillStyle = cg;
+      ctx2d.beginPath(); ctx2d.arc(cx, cy, (0.25 + 0.6 * pt) * halfH, 0, TAU); ctx2d.fill();
+      // 고리
+      ctx2d.strokeStyle = 'rgba(214,240,255,' + (0.85 * (1 - pt)).toFixed(3) + ')';
+      ctx2d.lineWidth = Math.max(1.5, 0.05 * halfH * (1 - pt * 0.5));
+      ctx2d.beginPath(); ctx2d.arc(cx, cy, Math.max(1, e * maxR), 0, TAU); ctx2d.stroke();
+      // 물방울
+      for (var i = 0; i < 20; i++) {
+        var h1 = hash2(i, state.seed + 3.0), h2 = hash2(i * 1.7, 1.0), h3 = hash2(i, 5.0);
+        var ang = h1 * TAU;
+        var rr = e * maxR * (0.5 + 0.8 * h2);
+        var dx = cx + Math.cos(ang) * rr, dy = cy + Math.sin(ang) * rr + 0.5 * pt * pt * halfH;
+        var sz = (0.020 + 0.018 * h3) * halfH;
+        ctx2d.fillStyle = 'rgba(' + Math.round(160 + 95 * Math.sin(i * 1.9)) + ',' + Math.round(160 + 95 * Math.sin(i * 1.9 + 2.1)) + ',' + Math.round(160 + 95 * Math.sin(i * 1.9 + 4.2)) + ',' + (0.9 * (1 - pt)).toFixed(3) + ')';
+        ctx2d.beginPath(); ctx2d.arc(dx, dy, sz, 0, TAU); ctx2d.fill();
+      }
+      ctx2d.restore();
+    }
+  }
+  function roundRectPath(c, x, y, w, h, r) {
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function renderWebGL() {
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform2f(uni.u_res, cv.width, cv.height);
+    gl.uniform4f(uni.u_film, film.x * DPR, film.y * DPR, film.w * DPR, film.h * DPR);
+    gl.uniform1f(uni.u_time, state.tSim);
+    gl.uniform1f(uni.u_drain, state.drain);
+    gl.uniform1f(uni.u_popT, state.popT);
+    gl.uniform1f(uni.u_filmAlive, state.phase === 'film' ? 1 : 0);
+    gl.uniform1f(uni.u_spawn, state.spawn);
+    gl.uniform1f(uni.u_seed, state.seed);
+    gl.uniform4f(uni.u_puff, state.puff.x, state.puff.y, state.puff.s, state.puff.r);
+    gl.uniform2f(uni.u_popC, state.popC.x, state.popC.y);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* =========================================================
+     WebAudio: 유리 하모니카 화음 + 터질 때 "톡" (기본 OFF)
+     ========================================================= */
+  var audio = { ctx: null, master: null, voices: [], noiseBuf: null, lfo: null, lfoGain: null, chordIdx: 0 };
+  var CHORDS = [
+    { name: 'C', f: [523.25, 659.25, 783.99, 1046.50] },
+    { name: 'F', f: [587.33, 698.46, 880.00, 1174.66] },
+    { name: 'D', f: [440.00, 554.37, 659.25, 880.00] },
+    { name: 'Am', f: [493.88, 622.25, 739.99, 987.77] }
+  ];
+  function ensureAudio() {
+    if (audio.ctx) return audio.ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.55;
+      audio.master.connect(audio.ctx.destination);
+      var sr = audio.ctx.sampleRate, len = sr;
+      var buf = audio.ctx.createBuffer(1, len, sr);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      audio.noiseBuf = buf;
+      // 느린 떨림
+      audio.lfo = audio.ctx.createOscillator(); audio.lfo.frequency.value = 0.17;
+      var lg = audio.ctx.createGain(); lg.gain.value = 0.018;
+      audio.lfoGain = lg;
+      audio.lfo.start();
+    } catch (e) { audio.ctx = null; window.__soapAudioErr = String(e && e.message || e); }
+    return audio.ctx;
+  }
+  function stopChord(fade) {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    for (var i = 0; i < audio.voices.length; i++) {
+      var v = audio.voices[i];
+      try {
+        v.g.gain.cancelScheduledValues(t);
+        v.g.gain.setTargetAtTime(0.0001, t, fade || 0.08);
+        v.o1.stop(t + 0.6); v.o2.stop(t + 0.6);
+      } catch (e) {}
+    }
+    audio.voices = [];
+  }
+  function startChord(idx) {
+    if (!audio.ctx || !state.soundOn) return;
+    stopChord(0.06);
+    audio.chordIdx = idx;
+    var chord = CHORDS[((idx % CHORDS.length) + CHORDS.length) % CHORDS.length];
+    var t = audio.ctx.currentTime;
+    for (var i = 0; i < chord.f.length; i++) {
+      var f = chord.f[i];
+      var o1 = audio.ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = f;
+      var o2 = audio.ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = f * 2.002;
+      var g = audio.ctx.createGain(); g.gain.value = 0.0001;
+      var g2 = audio.ctx.createGain(); g2.gain.value = 0.14;
+      o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(audio.master);
+      // 아주 미세한 피치 비트 (유리잔 손가락 마찰)
+      var det = audio.ctx.createOscillator(); det.frequency.value = 0.08 + i * 0.03;
+      var dg = audio.ctx.createGain(); dg.gain.value = 2.2;
+      det.connect(dg); dg.connect(o1.detune);
+      det.start();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.052, t + 1.4 + i * 0.25);
+      // 마스터 LFO 연결 (아주 옅은 숨쉬기)
+      try { audio.lfoGain.connect(g.gain); } catch (e) {}
+      o1.start(t); o2.start(t);
+      audio.voices.push({ o1: o1, o2: o2, g: g, det: det });
+    }
+  }
+  function playPopSound() {
+    if (!state.soundOn || !audio.ctx || audio.ctx.state === 'suspended') return;
+    var t = audio.ctx.currentTime;
+    // "톡" — 부드러운 저음 펑 + 아주 짧은 클릭
+    var o = audio.ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(310, t);
+    o.frequency.exponentialRampToValueAtTime(82, t + 0.085);
+    var g = audio.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.42, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g); g.connect(audio.master);
+    o.start(t); o.stop(t + 0.2);
+    var ns = audio.ctx.createBufferSource(); ns.buffer = audio.noiseBuf;
+    var nf = audio.ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1500; nf.Q.value = 1.0;
+    var ng = audio.ctx.createGain();
+    ng.gain.setValueAtTime(0.16, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    ns.connect(nf); nf.connect(ng); ng.connect(audio.master);
+    ns.start(t, 0.1); ns.stop(t + 0.07);
+  }
+  function playBreath() {
+    if (!state.soundOn || !audio.ctx || audio.ctx.state === 'suspended') return;
+    var t = audio.ctx.currentTime;
+    var ns = audio.ctx.createBufferSource(); ns.buffer = audio.noiseBuf;
+    var nf = audio.ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 820; nf.Q.value = 0.9;
+    var ng = audio.ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.07, t + 0.05);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    ns.connect(nf); nf.connect(ng); ng.connect(audio.master);
+    ns.start(t, Math.random() * 0.5); ns.stop(t + 0.34);
+  }
+  function toggleSound() {
+    state.soundOn = !state.soundOn;
+    var chip = document.getElementById('soundChip'), txt = document.getElementById('soundTxt');
+    chip.classList.toggle('on', state.soundOn);
+    txt.textContent = state.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+    if (state.soundOn) {
+      var ac = ensureAudio();
+      if (ac && ac.state === 'suspended') ac.resume();
+      if (!audio.ctx) { state.soundOn = false; chip.classList.remove('on'); txt.textContent = '🔇 소리 지원 안됨'; return; }
+      if (state.phase === 'film') startChord(Math.floor(state.seed) % CHORDS.length);
+    } else {
+      stopChord(0.12);
+    }
+  }
+
+  /* =========================================================
+     막 수명 / 팡 / 새 막
+     ========================================================= */
+  function doPop(manual) {
+    if (state.phase !== 'film') return;
+    state.phase = 'popped';
+    state.popT = 0;
+    state.popCount++;
+    state.popC.x = (Math.random() - 0.5) * ASPECT * 1.1;
+    state.popC.y = (Math.random() - 0.5) * 0.9;
+    playPopSound();
+    if (!manual) stopChord(0.05);
+    else stopChord(0.05);
+    document.getElementById('newChip').classList.remove('active');
+  }
+  function newFilm() {
+    state.phase = 'film';
+    state.popT = -1;
+    state.drain = 0;
+    state.age = 0;
+    state.spawn = 0;
+    state.seed = Math.random() * 97 + 3.1;
+    state.puff.s = 0;
+    if (state.soundOn) startChord(Math.floor(state.seed) % CHORDS.length);
+  }
+
+  /* =========================================================
+     입력
+     ========================================================= */
+  var uiBar = document.getElementById('uiBar');
+  var hideTimer = null;
+  function showUI() {
+    uiBar.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiBar.classList.add('hide'); }, 3500);
+  }
+  function updateUI() {
+    document.getElementById('gTxt').textContent = state.gravity.toFixed(1) + '×';
+    document.getElementById('gravTxt').textContent = state.gravity.toFixed(1) + '×';
+    document.getElementById('tTxt').textContent = state.age.toFixed(0) + 's';
+    var sub = document.getElementById('metaSub');
+    if (renderer === 'webgl') {
+      var R = clamp(1 - state.drain, 0, 1);
+      var nmTop = 600 * (0.30 * R + 0.016), nmBot = 600 * (1.30 * R + 0.016);
+      sub.textContent = 'THICKNESS ' + Math.round(nmTop) + '→' + Math.round(nmBot) + ' nm · ' + (state.phase === 'film' ? 'THIN-FILM' : 'POP!');
+    } else {
+      sub.innerHTML = 'THICKNESS · <span class="sim">2D FALLBACK</span>';
+    }
+  }
+  function breathe(side) { // -1 왼쪽에서, +1 오른쪽에서 입김
+    state.puff.x = side * ASPECT * 0.56;
+    state.puff.y = (Math.random() - 0.5) * 0.5;
+    state.puff.s = Math.min(1.25, state.puff.s + 0.8);
+    state.puff.r = 0.05;
+    playBreath();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].indexOf(k) >= 0) e.preventDefault();
+    if (e.repeat && (k === 'Enter' || k === ' ')) return;
+    showUI();
+    if (k === 'ArrowLeft') breathe(-1);
+    else if (k === 'ArrowRight') breathe(1);
+    else if (k === 'ArrowUp') { state.gravity = clamp(state.gravity + 0.25, 0, 2.5); updateUI(); }
+    else if (k === 'ArrowDown') { state.gravity = clamp(state.gravity - 0.25, 0, 2.5); updateUI(); }
+    else if (k === 'Enter' || k === ' ') {
+      if (state.phase === 'film') doPop(true);
+    }
+    else if (k === 'm' || k === 'M') toggleSound();
+  });
+  window.addEventListener('resize', function () {
+    // WebGL 컨텍스트 재생성 없이 레이아웃만 갱신 (캔버스 크기 변경)
+    var prevW = cv.width, prevH = cv.height;
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    U = H / 720;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    var fw = W * 0.82, fh = H * 0.74;
+    film = { x: (W - fw) / 2, y: (H - fh) / 2, w: fw, h: fh };
+    ASPECT = fw / fh;
+    if (renderer === '2d') setup2D();
+  });
+
+  /* =========================================================
+     메인 루프
+     ========================================================= */
+  var lastTs = 0;
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000) || 0.016;
+    lastTs = ts;
+    state.tSim += dt;
+    state.frame++;
+
+    // 입김 확산·감쇠
+    state.puff.s *= Math.exp(-dt * 1.35);
+    state.puff.r += dt * 0.35;
+    if (state.puff.s < 0.004) state.puff.s = 0;
+
+    if (state.phase === 'film') {
+      state.age += dt;
+      state.spawn = Math.min(1, state.spawn + dt / 0.85);
+      state.drain += dt * state.gravity / state.drainDur;
+      if (state.drain >= 1) doPop(false);
+    } else {
+      state.popT += dt;
+      if (state.popT >= 0.95) newFilm();
+    }
+
+    if (renderer === 'webgl') renderWebGL();
+    else if (renderer === '2d') renderFallback();
+
+    if (state.frame % 6 === 0) updateUI();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- boot ---------------- */
+  // 먼저 WebGL 시도 → 실패하면 2D
+  if (initWebGL()) renderer = 'webgl';
+  else { renderer = '2d'; }
+  layout();
+  updateUI();
+  showUI();
+  requestAnimationFrame(frame);
+
+  /* ---------------- test hooks ---------------- */
+  window.__soapFilm = function () {
+    return {
+      renderer: renderer, webgl: renderer === 'webgl', glErr: window.__glErr || null,
+      gravity: +state.gravity.toFixed(2), drain: +state.drain.toFixed(3), drainDur: state.drainDur,
+      age: +state.age.toFixed(1), phase: state.phase, popT: +state.popT.toFixed(2),
+      popCount: state.popCount, seed: +state.seed.toFixed(2), spawn: +state.spawn.toFixed(2),
+      puff: { x: +state.puff.x.toFixed(2), y: +state.puff.y.toFixed(2), s: +state.puff.s.toFixed(2) },
+      soundOn: state.soundOn, audioState: audio.ctx ? audio.ctx.state : 'none',
+      chord: audio.ctx && audio.voices.length ? CHORDS[audio.chordIdx % CHORDS.length].name : null,
+      audioErr: window.__soapAudioErr || null,
+      film: { x: Math.round(film.x), y: Math.round(film.y), w: Math.round(film.w), h: Math.round(film.h) },
+      frame: state.frame
+    };
+  };
+  // 테스트용: 빠른 소진 / 강제 팡
+  window.__soapFilmSet = function (o) {
+    if (o && o.drain != null) state.drain = o.drain;
+    if (o && o.gravity != null) state.gravity = o.gravity;
+    if (o && o.drainDur != null) state.drainDur = o.drainDur;
+    return window.__soapFilm();
+  };
+})();
+</script>
+</body>
+</html>

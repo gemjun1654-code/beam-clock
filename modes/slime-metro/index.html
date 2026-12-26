@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🦠 점균 지하철 설계사 — Slime Metro</title>
+<style>
+  :root { --acc: 130, 235, 220; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000; color: #e9fbf7;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: 7.5vw; top: 7.2vh; z-index: 5;
+    display: flex; align-items: center; gap: 9px;
+    font-size: clamp(10px, 0.85vw, 14px); font-weight: 700; letter-spacing: 0.24em;
+    color: rgba(var(--acc), 0.44);
+    text-shadow: 0 0 14px rgba(var(--acc), 0.18);
+    pointer-events: none; white-space: nowrap;
+  }
+  .ui-title .ico { font-size: 1.15em; letter-spacing: 0; opacity: 0.82; }
+  .ui-title .city { color: rgba(233, 251, 247, 0.78); letter-spacing: 0.12em; }
+
+  .ui-meta {
+    position: fixed; right: 7.5vw; top: 7.0vh; z-index: 5;
+    text-align: right; pointer-events: none; white-space: nowrap;
+  }
+  .ui-meta .big {
+    font: 400 clamp(19px, 1.8vw, 29px)/1.05 Georgia, "Times New Roman", "DejaVu Serif", serif;
+    letter-spacing: 0.05em; color: rgba(230, 250, 245, 0.78);
+    text-shadow: 0 0 16px rgba(var(--acc), 0.18);
+  }
+  .ui-meta .big b { font-weight: 400; color: rgba(var(--acc), 0.94); }
+  .ui-meta .sub {
+    margin-top: 4px;
+    font: 600 clamp(9px, 0.7vw, 11.5px)/1.4 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.18em; color: rgba(var(--acc), 0.44);
+  }
+
+  .ui-left {
+    position: fixed; left: 7.5vw; top: 11vh; z-index: 5;
+    font: 600 clamp(9px, 0.7vw, 11.5px)/1.5 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.14em; color: rgba(var(--acc), 0.34);
+    pointer-events: none; white-space: nowrap;
+  }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; justify-content: center;
+    padding: 0 7.5vw 8.2vh;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.15vw, 18px);
+    border-radius: 999px;
+    background: rgba(5, 14, 14, 0.52);
+    border: 1px solid rgba(var(--acc), 0.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: clamp(10px, 0.84vw, 14px); font-weight: 600;
+    color: rgba(233, 251, 247, 0.46); white-space: nowrap;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; letter-spacing: 0.05em;
+    border: 1px solid rgba(233, 251, 247, 0.26); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.7;
+  }
+  .chip.active { color: rgba(var(--acc), 0.95); }
+  .chip.active i { border-color: rgba(var(--acc), 0.85); color: rgba(var(--acc), 0.95); opacity: 1; }
+  .chip.sound.on { color: rgba(255, 224, 170, 0.94); }
+  .chip.sound.on i { border-color: rgba(255, 190, 110, 0.8); color: rgba(255, 214, 160, 0.95); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(var(--acc), 0.18); margin: 0 3px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="ui-title"><span class="ico">🦠</span>SLIME METRO · <span class="city" id="cityTitle">서울</span></div>
+<div class="ui-left" id="statTxt">PHYSARUM · 16,000 AGENTS · 256×144</div>
+
+<div class="ui-meta">
+  <div class="big">links <b id="linkTxt">0</b> / <b id="pairTxt">0</b></div>
+  <div class="sub" id="metaSub">STATIONS 0 · CURSOR —</div>
+</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip"><i>← → ↑ ↓</i>커서</span>
+    <span class="chip"><i>OK</i>먹이</span>
+    <span class="chip"><i>SPACE</i>장애물</span>
+    <span class="sep"></span>
+    <span class="chip city active" data-c="0"><i>1</i>수도권</span>
+    <span class="chip city" data-c="1"><i>2</i>도쿄</span>
+    <span class="chip city" data-c="2"><i>3</i>파리</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>M</i><span id="soundTxt">🔇 소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     🦠 점균 지하철 설계사 — Physarum(점균) 에이전트 모델
+     감지 → 회전 → 이동 → 흔적 남기기 → 확산/감쇠
+     먹이(역)를 더듬어 스스로 효율적인 실핏줄 노선망을 만든다.
+     ========================================================= */
+  var cv = document.getElementById('stage');
+  var ctx = cv.getContext('2d', { alpha: false });
+  var W = 0, H = 0, DPR = 1, U = 1;
+  var TAU = Math.PI * 2;
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  var lerp = function (a, b, t) { return a + (b - a) * t; };
+
+  /* ---------------- grid & agents ---------------- */
+  var GW = 256, GH = 144, NCELL = GW * GH;
+  var N_AG = 16000;
+  var N_AG_MAX = 20000;
+  var nAg = 16000;
+  var SO = 6;            // 감지 거리 (셀)
+  var SA = 0.52;         // 감지 각 (rad)
+  var ROT = 0.42;        // 회전각 (rad/step)
+  var SPEED = 1.0;
+  var DEPOSIT = 3.6;
+  var DECAY = 0.895;
+  var CROSS = 0.25;      // 다른 종 흔적 감지 비율
+  var FOOD_GAIN = 620;   // 먹이 감지 가중치
+  var BX = 18, BY = 11;  // 가장자리 여백 셀 (좌우 7%, 상하 7.6% — 빛 차단)
+
+  var T0 = new Float32Array(NCELL), T1 = new Float32Array(NCELL), T2 = new Float32Array(NCELL);
+  var tmpA = new Float32Array(NCELL);
+  var FOOD = new Float32Array(NCELL);
+  var OBS = new Uint8Array(NCELL);
+  var TRS = [T0, T1, T2];
+
+  var ax = new Float32Array(N_AG_MAX), ay = new Float32Array(N_AG_MAX), aa = new Float32Array(N_AG_MAX);
+  var asp = new Uint8Array(N_AG_MAX);
+
+  // 각도 룩업 (1024 bins)
+  var LUTN = 1024, cosL = new Float32Array(LUTN), sinL = new Float32Array(LUTN);
+  for (var li = 0; li < LUTN; li++) { cosL[li] = Math.cos(li * TAU / LUTN); sinL[li] = Math.sin(li * TAU / LUTN); }
+  var SHIFT_SA = Math.round(SA * LUTN / TAU);
+  var K2LUT = LUTN / TAU;
+  function kLut(a) {
+    var k = (a * K2LUT) | 0;
+    k &= (LUTN - 1);
+    return k;
+  }
+
+  /* ---------------- cities ---------------- */
+  var CITIES = [
+    {
+      kr: '서울', en: 'SEOUL',
+      stations: [
+        ['서울역', 37.5547, 126.9707], ['시청', 37.5657, 126.9771], ['종로3가', 37.5714, 126.9918],
+        ['동대문', 37.5714, 127.0098], ['왕십리', 37.5612, 127.0371], ['건대입구', 37.5407, 127.0692],
+        ['잠실', 37.5133, 127.1002], ['강남', 37.4979, 127.0276], ['사당', 37.4766, 126.9816],
+        ['신도림', 37.5088, 126.8911], ['여의도', 37.5215, 126.9241], ['홍대입구', 37.5572, 126.9245],
+        ['용산', 37.5298, 126.9647], ['노원', 37.6553, 127.0615], ['김포공항', 37.5625, 126.8012]
+      ]
+    },
+    {
+      kr: '도쿄', en: 'TOKYO',
+      stations: [
+        ['도쿄역', 35.6812, 139.7671], ['신주쿠', 35.6896, 139.7006], ['시부야', 35.6580, 139.7016],
+        ['이케부쿠로', 35.7295, 139.7109], ['우에노', 35.7138, 139.7773], ['아키하바라', 35.6984, 139.7731],
+        ['시나가와', 35.6285, 139.7387], ['신바시', 35.6663, 139.7583], ['긴자', 35.6717, 139.7650],
+        ['롯폰기', 35.6628, 139.7314], ['오시아게', 35.7101, 139.8134], ['기치조지', 35.7032, 139.5798],
+        ['요코하마', 35.4657, 139.6223], ['오테마치', 35.6848, 139.7665], ['신키바', 35.6458, 139.8272]
+      ]
+    },
+    {
+      kr: '파리', en: 'PARIS',
+      stations: [
+        ['Gare du Nord', 48.8809, 2.3553], ['Châtelet', 48.8585, 2.3470], ['Gare de Lyon', 48.8443, 2.3744],
+        ['Louvre', 48.8606, 2.3400], ['Opéra', 48.8709, 2.3324], ['Montparnasse', 48.8422, 2.3217],
+        ['Invalides', 48.8610, 2.3145], ['Bastille', 48.8532, 2.3692], ['République', 48.8675, 2.3634],
+        ['Tour Eiffel', 48.8556, 2.2965], ['Montmartre', 48.8843, 2.3386], ['Nation', 48.8483, 2.3961],
+        ['Austerlitz', 48.8429, 2.3660], ['Madeleine', 48.8698, 2.3244], ['St-Michel', 48.8532, 2.3443]
+      ]
+    }
+  ];
+
+  /* ---------------- state ---------------- */
+  var state = {
+    city: 0,
+    stations: [],        // {name, gx, gy, sx, sy, user}
+    obstacles: [],       // {gx, gy}
+    cursor: { x: 0, y: 0, gx: 0, gy: 0, pulse: 0 },
+    links: 0, pairs: 0,
+    linksBefore: 0,
+    soundOn: false,
+    steps: 0, frame: 0, dtAvg: 0,
+    pulses: [],          // 연결 순간 링
+    prewarm: 0
+  };
+
+  /* ---------------- station projection ---------------- */
+  function projectCity(cityIdx) {
+    var list = CITIES[cityIdx].stations;
+    var latMean = 0, i;
+    var minLat = 1e9, maxLat = -1e9, minLon = 1e9, maxLon = -1e9;
+    for (i = 0; i < list.length; i++) {
+      latMean += list[i][1];
+      minLat = Math.min(minLat, list[i][1]); maxLat = Math.max(maxLat, list[i][1]);
+      minLon = Math.min(minLon, list[i][2]); maxLon = Math.max(maxLon, list[i][2]);
+    }
+    latMean /= list.length;
+    var kx = Math.cos(latMean * Math.PI / 180);
+    var x0 = minLon * kx, x1 = maxLon * kx, y0 = minLat, y1 = maxLat;
+    var gxMin = GW * 0.15, gxMax = GW * 0.85, gyMin = GH * 0.17, gyMax = GH * 0.83;
+    var sx = (gxMax - gxMin) / Math.max(1e-6, x1 - x0);
+    var sy = (gyMax - gyMin) / Math.max(1e-6, y1 - y0);
+    var sc = Math.min(sx, sy);
+    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    var gcx = (gxMin + gxMax) / 2, gcy = (gyMin + gyMax) / 2;
+    var out = [];
+    for (i = 0; i < list.length; i++) {
+      var lon = list[i][2] * kx, lat = list[i][1];
+      var gx = gcx + (lon - cx) * sc;
+      var gy = gcy - (lat - cy) * sc;
+      out.push({ name: list[i][0], gx: gx, gy: gy, user: false });
+    }
+    return out;
+  }
+
+  function seedAgents() {
+    for (var i = 0; i < nAg; i++) {
+      ax[i] = BX + Math.random() * (GW - 2 * BX);
+      ay[i] = BY + Math.random() * (GH - 2 * BY);
+      aa[i] = Math.random() * TAU;
+      asp[i] = i % 3;
+    }
+  }
+
+  function addFoodBlob(gx, gy, strength) {
+    var r = 5.2, r2 = r * r;
+    var x0 = Math.max(BX, Math.floor(gx - r)), x1 = Math.min(GW - 1 - BX, Math.ceil(gx + r));
+    var y0 = Math.max(BY, Math.floor(gy - r)), y1 = Math.min(GH - 1 - BY, Math.ceil(gy + r));
+    for (var y = y0; y <= y1; y++) {
+      for (var x = x0; x <= x1; x++) {
+        var d2 = (x - gx) * (x - gx) + (y - gy) * (y - gy);
+        if (d2 < r2) {
+          var f = Math.exp(-d2 / (2 * 2.0 * 2.0)) * strength;
+          var idx = y * GW + x;
+          if (f > FOOD[idx]) FOOD[idx] = f;
+          OBS[idx] = 0;
+        }
+      }
+    }
+  }
+
+  function setupCity(cityIdx, keepStations) {
+    state.city = cityIdx;
+    document.getElementById('cityTitle').textContent = CITIES[cityIdx].kr;
+    document.querySelectorAll('.chip.city').forEach(function (el) {
+      el.classList.toggle('active', +el.getAttribute('data-c') === cityIdx);
+    });
+    T0.fill(0); T1.fill(0); T2.fill(0); FOOD.fill(0);
+    OBS.fill(0);
+    state.obstacles = [];
+    state.pulses = [];
+    state.stations = projectCity(cityIdx);
+    state.pairs = state.stations.length * (state.stations.length - 1) / 2;
+    for (var i = 0; i < state.stations.length; i++) addFoodBlob(state.stations[i].gx, state.stations[i].gy, 1.0);
+    seedAgents();
+    state.links = 0; state.linksBefore = 0;
+    state.cursor.gx = GW * 0.5; state.cursor.gy = GH * 0.5;
+    state.steps = 0;
+    // 미리 배양 (첫 화면부터 실핏줄이 돋아 있도록)
+    for (var k = 0; k < (keepStations ? 90 : 110); k++) stepSim();
+    checkConnections(true);
+    updateUI();
+  }
+
+  /* =========================================================
+     Physarum 시뮬레이션 1스텝
+     ========================================================= */
+  function stepSim() {
+    var i, idx;
+    // --- 1) 에이전트: 감지 → 회전 → 이동 → 흔적 ---
+    for (i = 0; i < nAg; i++) {
+      var x = ax[i], y = ay[i], a = aa[i], s = asp[i];
+      var T = TRS[s];
+      var k = kLut(a);
+      var c = cosL[k], sn = sinL[k];
+      var kf = k, kl = (k - SHIFT_SA) & (LUTN - 1), kr = (k + SHIFT_SA) & (LUTN - 1);
+      // 감지점 3개
+      var fxF = (x + cosL[kf] * SO) | 0, fyF = (y + sinL[kf] * SO) | 0;
+      var fxL = (x + cosL[kl] * SO) | 0, fyL = (y + sinL[kl] * SO) | 0;
+      var fxR = (x + cosL[kr] * SO) | 0, fyR = (y + sinL[kr] * SO) | 0;
+      fxF = fxF < 0 ? 0 : (fxF >= GW ? GW - 1 : fxF);
+      fyF = fyF < 0 ? 0 : (fyF >= GH ? GH - 1 : fyF);
+      fxL = fxL < 0 ? 0 : (fxL >= GW ? GW - 1 : fxL);
+      fyL = fyL < 0 ? 0 : (fyL >= GH ? GH - 1 : fyL);
+      fxR = fxR < 0 ? 0 : (fxR >= GW ? GW - 1 : fxR);
+      fyR = fyR < 0 ? 0 : (fyR >= GH ? GH - 1 : fyR);
+      var iF = fyF * GW + fxF, iL = fyL * GW + fxL, iR = fyR * GW + fxR;
+      // 자기 종 흔적 + 45%는 다른 종 흔적도 감지 (하나의 공동 노선망으로 수렴)
+      var vF = T[iF] + CROSS * (T0[iF] + T1[iF] + T2[iF] - T[iF]) + FOOD[iF] * FOOD_GAIN;
+      var vL = T[iL] + CROSS * (T0[iL] + T1[iL] + T2[iL] - T[iL]) + FOOD[iL] * FOOD_GAIN;
+      var vR = T[iR] + CROSS * (T0[iR] + T1[iR] + T2[iR] - T[iR]) + FOOD[iR] * FOOD_GAIN;
+      // 회전
+      if (vF >= vL && vF >= vR) { /* 직진 */ }
+      else if (vF < vL && vF < vR) { a += (Math.random() < 0.5 ? -ROT : ROT); }
+      else if (vL > vR) { a -= ROT; }
+      else if (vR > vL) { a += ROT; }
+      // 이동 (토러스 경계 — 화면 가장자리 구역은 렌더 단계에서 페이드해 숨김)
+      var nk = kLut(a);
+      var nx = x + cosL[nk] * SPEED, ny = y + sinL[nk] * SPEED;
+      if (nx < 0) nx += GW; else if (nx >= GW) nx -= GW;
+      if (ny < 0) ny += GH; else if (ny >= GH) ny -= GH;
+      var ix = nx | 0, iy = ny | 0;
+      if (ix < 0) ix = 0; else if (ix >= GW) ix = GW - 1;
+      if (iy < 0) iy = 0; else if (iy >= GH) iy = GH - 1;
+      var idx = iy * GW + ix;
+      if (OBS[idx]) {
+        // 장애물: 비켜선다
+        a += (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random() * 1.2);
+        ax[i] = x; ay[i] = y; aa[i] = a;
+        continue;
+      }
+      ax[i] = nx; ay[i] = ny; aa[i] = a;
+      // 흔적 남기기 (먹이 근처는 더 강하게)
+      T[idx] += DEPOSIT * (1 + FOOD[idx] * 2.2);
+    }
+
+    // --- 2) 확산(분리형 3-tap [1,2,1]/4 ×2) + 감쇠 ---
+    diffuse(T0); diffuse(T1); diffuse(T2);
+    state.steps++;
+  }
+
+  function diffuse(T) {
+    var x, y, i, idx;
+    var g = GW, h = GH;
+    // 가로 [1,2,1]/4 (+ 경계 복사)
+    for (y = 0; y < h; y++) {
+      var row = y * g;
+      tmpA[row] = T[row];
+      for (x = 1; x < g - 1; x++) {
+        i = row + x;
+        tmpA[i] = (T[i - 1] + T[i] * 2 + T[i + 1]) * 0.25;
+      }
+      tmpA[row + g - 1] = T[row + g - 1];
+    }
+    // 세로 [1,2,1]/4 + 감쇠
+    var top = 0, bot = (h - 1) * g;
+    for (x = 0; x < g; x++) { T[top + x] = tmpA[top + x] * DECAY; T[bot + x] = tmpA[bot + x] * DECAY; }
+    for (y = 1; y < h - 1; y++) {
+      var r0 = (y - 1) * g, r1 = y * g, r2 = (y + 1) * g;
+      for (x = 0; x < g; x++) {
+        T[r1 + x] = (tmpA[r0 + x] + tmpA[r1 + x] * 2 + tmpA[r2 + x]) * 0.25 * DECAY;
+      }
+    }
+  }
+
+  /* =========================================================
+     연결(노선) 감지 — 흔적 덩어리 연결 요소 + 역 소속
+     ========================================================= */
+  var stack = new Int32Array(NCELL);
+  var label = new Int32Array(NCELL);
+  var THR_LINK = 22;
+  function checkConnections(silent) {
+    var i, x, y;
+    var THR = THR_LINK;
+    label.fill(0);
+    var nComp = 0;
+    // 1) 점유 셀(T>THR) 연결 요소 라벨링 (4-이웃 BFS)
+    for (y = BY; y < GH - BY; y++) {
+      var row = y * GW;
+      for (x = BX; x < GW - BX; x++) {
+        i = row + x;
+        if (label[i] || OBS[i]) continue;
+        if (T0[i] + T1[i] + T2[i] <= THR) continue;
+        nComp++;
+        var sp2 = 0;
+        stack[sp2++] = i; label[i] = nComp;
+        while (sp2 > 0) {
+          var cur2 = stack[--sp2];
+          var qy2 = (cur2 / GW) | 0, qx2 = cur2 - qy2 * GW;
+          var nbA;
+          if (qx2 > 0 && !label[cur2 - 1] && !OBS[cur2 - 1] && T0[cur2 - 1] + T1[cur2 - 1] + T2[cur2 - 1] > THR) { nbA = cur2 - 1; label[nbA] = nComp; stack[sp2++] = nbA; }
+          if (qx2 < GW - 1 && !label[cur2 + 1] && !OBS[cur2 + 1] && T0[cur2 + 1] + T1[cur2 + 1] + T2[cur2 + 1] > THR) { nbA = cur2 + 1; label[nbA] = nComp; stack[sp2++] = nbA; }
+          if (qy2 > 0 && !label[cur2 - GW] && !OBS[cur2 - GW] && T0[cur2 - GW] + T1[cur2 - GW] + T2[cur2 - GW] > THR) { nbA = cur2 - GW; label[nbA] = nComp; stack[sp2++] = nbA; }
+          if (qy2 < GH - 1 && !label[cur2 + GW] && !OBS[cur2 + GW] && T0[cur2 + GW] + T1[cur2 + GW] + T2[cur2 + GW] > THR) { nbA = cur2 + GW; label[nbA] = nComp; stack[sp2++] = nbA; }
+        }
+      }
+    }
+    // 2) 각 역이 어느 연결 요소에 속하는지 (반경 2 내 점유 셀)
+    var sc2 = new Int32Array(state.stations.length).fill(0);
+    for (var sj = 0; sj < state.stations.length; sj++) {
+      var st2 = state.stations[sj];
+      var cx2 = Math.round(st2.gx), cy2 = Math.round(st2.gy);
+      var bestL = 0;
+      for (var dy2 = -2; dy2 <= 2 && bestL === 0; dy2++) {
+        for (var dx2 = -2; dx2 <= 2; dx2++) {
+          var xx2 = clamp(cx2 + dx2, 0, GW - 1), yy2 = clamp(cy2 + dy2, 0, GH - 1);
+          var l = label[yy2 * GW + xx2];
+          if (l > 0) { bestL = l; break; }
+        }
+      }
+      sc2[sj] = bestL;
+    }
+    // 3) 연결 쌍 수
+    var byComp = {};
+    for (var sk = 0; sk < state.stations.length; sk++) {
+      var c2 = sc2[sk];
+      if (c2 > 0) byComp[c2] = (byComp[c2] || 0) + 1;
+    }
+    var links = 0;
+    for (var key in byComp) { if (byComp[key] >= 2) { links += byComp[key] * (byComp[key] - 1) / 2; } }
+    var prev = state.links;
+    state.links = links;
+    state.compCount = nComp;
+    if (!silent && links > prev) {
+      var added = links - prev;
+      for (var pn = 0; pn < Math.min(added, 4); pn++) slimeNote(prev + pn);
+      // 새로 이어진 덩어리 무게중심에 펄스
+      var mx = 0, my = 0, cnt = 0;
+      for (var ck in byComp) {
+        if (byComp[ck] >= 2) {
+          for (var sk2 = 0; sk2 < state.stations.length; sk2++) {
+            if (sc2[sk2] == ck) { mx += state.stations[sk2].gx; my += state.stations[sk2].gy; cnt++; }
+          }
+        }
+      }
+      if (cnt > 0) {
+        state.pulses.push({ gx: mx / cnt, gy: my / cnt, t: 0 });
+        if (state.pulses.length > 8) state.pulses.shift();
+      }
+    }
+  }
+
+  /* =========================================================
+     WebAudio: 연결 펜타토닉 벨 (기본 OFF, M)
+     ========================================================= */
+  var audio = { ctx: null, master: null };
+  var PENTA = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51, 1567.98, 1760.00, 2093.00, 2349.32];
+  function ensureAudio() {
+    if (audio.ctx) return audio.ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.5;
+      audio.master.connect(audio.ctx.destination);
+    } catch (e) { audio.ctx = null; window.__audioErr = String(e && e.message || e); }
+    return audio.ctx;
+  }
+  function slimeNote(order) {
+    if (!state.soundOn || !audio.ctx || audio.ctx.state === 'suspended') return;
+    var idx = clamp(order, 0, PENTA.length - 1);
+    var f = PENTA[idx];
+    var t = audio.ctx.currentTime;
+    var parts = [[1, 1.0, 1.25], [2.0, 0.28, 0.75], [3.01, 0.10, 0.5]];
+    for (var p = 0; p < parts.length; p++) {
+      var o = audio.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * parts[p][0];
+      var g = audio.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.11 * parts[p][1], t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + parts[p][2]);
+      o.connect(g); g.connect(audio.master);
+      o.start(t); o.stop(t + parts[p][2] + 0.05);
+    }
+  }
+  function blip(freq, gain, dur) {
+    if (!state.soundOn || !audio.ctx || audio.ctx.state === 'suspended') return;
+    var t = audio.ctx.currentTime;
+    var o = audio.ctx.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+    var g = audio.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(audio.master);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+  function toggleSound() {
+    state.soundOn = !state.soundOn;
+    var chip = document.getElementById('soundChip'), txt = document.getElementById('soundTxt');
+    chip.classList.toggle('on', state.soundOn);
+    txt.textContent = state.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+    if (state.soundOn) {
+      var ac = ensureAudio();
+      if (ac && ac.state === 'suspended') ac.resume();
+      if (!audio.ctx) { state.soundOn = false; chip.classList.remove('on'); txt.textContent = '🔇 소리 지원 안됨'; }
+    }
+  }
+
+  /* =========================================================
+     렌더링
+     ========================================================= */
+  var offCv = document.createElement('canvas');
+  offCv.width = GW; offCv.height = GH;
+  var offCtx = offCv.getContext('2d');
+  var offImg = offCtx.createImageData(GW, GH);
+  var off32 = new Uint32Array(offImg.data.buffer);
+
+  // 팔레트 (R채널=amber, G채널=mint, B채널=violet) — 물리적 채널과 시각 색 분리
+  var COL0 = [255, 178, 86];   // 종 0: 호박빛
+  var COL1 = [96, 255, 178];   // 종 1: 민트
+  var COL2 = [146, 160, 255];  // 종 2: 연보라
+  var TONE_K = 0.0098;
+  var fadeX = new Float32Array(GW), fadeY = new Float32Array(GH);
+  for (var fx0 = 0; fx0 < GW; fx0++) fadeX[fx0] = clamp(Math.min((fx0 - BX) / 4, (GW - 1 - BX - fx0) / 4), 0, 1);
+  for (var fy0 = 0; fy0 < GH; fy0++) fadeY[fy0] = clamp(Math.min((fy0 - BY) / 4, (GH - 1 - BY - fy0) / 4), 0, 1);
+
+  function renderTrails() {
+    var u32 = off32;
+    var K = TONE_K;
+    for (var y = 0; y < GH; y++) {
+      var fy = fadeY[y];
+      var row = y * GW;
+      for (var x = 0; x < GW; x++) {
+        var i = row + x;
+        var fade = fy < fadeX[x] ? fy : fadeX[x];
+        if (fade <= 0) { u32[i] = 0xFF000000; continue; }
+        var a = T0[i], b = T1[i], c = T2[i];
+        if (a < 0.01 && b < 0.01 && c < 0.01) { u32[i] = 0xFF000000; continue; }
+        var va = 1 - Math.exp(-a * K), vb = 1 - Math.exp(-b * K), vc = 1 - Math.exp(-c * K);
+        var sum = va + vb + vc;
+        if (sum < 0.002) { u32[i] = 0xFF000000; continue; }
+        var vmax = va > vb ? (va > vc ? va : vc) : (vb > vc ? vb : vc);
+        var inten = Math.pow(vmax, 0.90) * 1.08 * fade;
+        // 색조: 우세 종 색 70% + 가중 평균 30% (실핏줄 색이 살아나도록)
+        var dom = (va >= vb && va >= vc) ? COL0 : (vb >= vc ? COL1 : COL2);
+        var mixR = (COL0[0] * va + COL1[0] * vb + COL2[0] * vc) / sum;
+        var mixG = (COL0[1] * va + COL1[1] * vb + COL2[1] * vc) / sum;
+        var mixB = (COL0[2] * va + COL1[2] * vb + COL2[2] * vc) / sum;
+        var hueR = dom[0] * 0.70 + mixR * 0.30;
+        var hueG = dom[1] * 0.70 + mixG * 0.30;
+        var hueB = dom[2] * 0.70 + mixB * 0.30;
+        // 중심은 살짝 화이트-핫 (색은 유지)
+        var hot = vmax * vmax * vmax * 0.32 * fade;
+        var r = hueR * inten + 255 * hot, g = hueG * inten + 255 * hot, bl = hueB * inten + 255 * hot;
+        if (r > 255) r = 255; if (g > 255) g = 255; if (bl > 255) bl = 255;
+        u32[i] = (255 << 24) | ((bl | 0) << 16) | ((g | 0) << 8) | (r | 0);
+      }
+    }
+    offCtx.putImageData(offImg, 0, 0);
+  }
+
+  var labelLayout = null; // { W, H, boxes: [{x,y,tw}] }
+  function computeLabelLayout() {
+    var boxes = [];
+    var names = state.stations.map(function (s) { return s.name; });
+    var font = '600 ' + Math.round(11.5 * U) + 'px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
+    ctx.save();
+    ctx.font = font;
+    for (var i = 0; i < state.stations.length; i++) {
+      var s = state.stations[i];
+      var sx = s.gx / GW * W, sy = s.gy / GH * H;
+      var tw = ctx.measureText(s.name).width;
+      var th = 14 * U;
+      var pad = 4 * U;
+      var cands = [
+        { x: sx + 9 * U, y: sy - th * 0.72, w: tw, h: th },
+        { x: sx - 9 * U - tw, y: sy - th * 0.72, w: tw, h: th },
+        { x: sx - tw / 2, y: sy - 19 * U - th, w: tw, h: th },
+        { x: sx - tw / 2, y: sy + 13 * U, w: tw, h: th }
+      ];
+      var chosen = cands[0];
+      for (var c = 0; c < cands.length; c++) {
+        var cd = cands[c];
+        var bad = false;
+        if (cd.x < W * 0.095 || cd.x + cd.w > W * 0.905 || cd.y < H * 0.11 || cd.y + cd.h > H * 0.88) bad = true;
+        if (!bad) {
+          for (var b = 0; b < boxes.length; b++) {
+            var o = boxes[b];
+            if (cd.x < o.x + o.w + pad && cd.y < o.y + o.h + 2 && cd.x + cd.w + pad > o.x && cd.y + cd.h + 2 > o.y) { bad = true; break; }
+          }
+        }
+        if (!bad) { chosen = cd; break; }
+      }
+      boxes.push({ x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h, name: s.name, sx: sx, sy: sy, anchor: (chosen.x + chosen.w < sx ? 'L' : chosen.x > sx ? 'R' : 'C') });
+    }
+    ctx.restore();
+    labelLayout = { W: W, H: H, U: U, boxes: boxes, city: state.city, n: state.stations.length };
+  }
+
+  var stationSprite = null, stationSpriteU = 0;
+  function buildStationSprite() {
+    stationSpriteU = U;
+    var sr = Math.ceil(40 * U * DPR);
+    stationSprite = document.createElement('canvas');
+    stationSprite.width = sr; stationSprite.height = sr;
+    var c = stationSprite.getContext('2d');
+    c.scale(sr / (40 * U), sr / (40 * U));
+    var cx = 20 * U, cy = 20 * U;
+    var g1 = c.createRadialGradient(cx, cy, 0, cx, cy, 15 * U);
+    g1.addColorStop(0, 'rgba(255, 240, 205, 0.60)');
+    g1.addColorStop(0.35, 'rgba(255, 214, 150, 0.25)');
+    g1.addColorStop(1, 'rgba(255, 180, 90, 0)');
+    c.fillStyle = g1;
+    c.beginPath(); c.arc(cx, cy, 15 * U, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(255, 236, 196, 0.76)';
+    c.lineWidth = 1.3 * U;
+    c.beginPath(); c.arc(cx, cy, 5.2 * U, 0, TAU); c.stroke();
+    c.fillStyle = 'rgba(255, 246, 224, 0.95)';
+    c.beginPath(); c.arc(cx, cy, 2.1 * U, 0, TAU); c.fill();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    // 1) 흔적 버퍼(256×144)를 풀스크린으로 업스케일 (부드러운 글로우)
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(offCv, 0, 0, W, H);
+    ctx.restore();
+
+    if (!labelLayout || labelLayout.W !== W || labelLayout.H !== H || labelLayout.U !== U || labelLayout.city !== state.city || labelLayout.n !== state.stations.length) {
+      computeLabelLayout();
+    }
+
+    // 2) 새 연결 펄스
+    for (var pi = state.pulses.length - 1; pi >= 0; pi--) {
+      var pl = state.pulses[pi];
+      pl.t += 1 / 60;
+      if (pl.t > 1.6) { state.pulses.splice(pi, 1); continue; }
+      var pr = (pl.t / 1.6);
+      var px0 = pl.gx / GW * W, py0 = pl.gy / GH * H;
+      var rad = (12 + 70 * pr) * U;
+      ctx.strokeStyle = 'rgba(190, 255, 240,' + (0.55 * (1 - pr)).toFixed(3) + ')';
+      ctx.lineWidth = 1.6 * U;
+      ctx.beginPath(); ctx.arc(px0, py0, rad, 0, TAU); ctx.stroke();
+    }
+
+    // 3) 장애물 (어두운 그늘 + 점선 테두리)
+    for (var oi = 0; oi < state.obstacles.length; oi++) {
+      var ob = state.obstacles[oi];
+      var ox = ob.gx / GW * W, oy = ob.gy / GH * H;
+      var orad = 7.4 / GW * W;
+      var og = ctx.createRadialGradient(ox, oy, orad * 0.25, ox, oy, orad);
+      og.addColorStop(0, 'rgba(0,0,0,0.92)');
+      og.addColorStop(0.78, 'rgba(0,0,0,0.82)');
+      og.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = og;
+      ctx.beginPath(); ctx.arc(ox, oy, orad, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 150, 120, 0.30)';
+      ctx.lineWidth = 1.2 * U;
+      ctx.setLineDash([4 * U, 5 * U]);
+      ctx.beginPath(); ctx.arc(ox, oy, orad, 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 4) 역 노드 + 라벨 (글로우 스프라이트 캐시)
+    var t = performance.now() / 1000;
+    if (!stationSprite || stationSpriteU !== U) buildStationSprite();
+    ctx.textBaseline = 'alphabetic';
+    for (var bi = 0; bi < labelLayout.boxes.length; bi++) {
+      var bx = labelLayout.boxes[bi];
+      var sxp = bx.sx, syp = bx.sy;
+      var pulse = 0.78 + 0.22 * Math.sin(t * 1.6 + bi * 1.3);
+      var sr = 40 * U;
+      ctx.globalAlpha = pulse;
+      ctx.drawImage(stationSprite, sxp - sr / 2, syp - sr / 2, sr, sr);
+      ctx.globalAlpha = 1;
+      // 라벨 (어두운 외곽선으로 실핏줄 위에서도 읽히게)
+      ctx.font = '600 ' + Math.round(11.5 * U) + 'px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+      ctx.lineWidth = 3.2 * U;
+      ctx.strokeText(bx.name, bx.x, bx.y + 11.5 * U);
+      ctx.fillStyle = 'rgba(232, 250, 245, 0.86)';
+      ctx.fillText(bx.name, bx.x, bx.y + 11.5 * U);
+    }
+
+    // 5) 커서 ( 먹이 위치 )
+    var cx = state.cursor.gx / GW * W, cy = state.cursor.gy / GH * H;
+    var cp = state.cursor.pulse;
+    var cr = (11 + 5 * cp) * U;
+    ctx.strokeStyle = 'rgba(140, 240, 225,' + (0.55 + 0.4 * cp).toFixed(3) + ')';
+    ctx.lineWidth = 1.5 * U;
+    // 모서리 괄호
+    for (var qx = -1; qx <= 1; qx += 2) {
+      for (var qy = -1; qy <= 1; qy += 2) {
+        ctx.beginPath();
+        ctx.moveTo(cx + qx * cr, cy + qy * cr - qy * 6 * U);
+        ctx.lineTo(cx + qx * cr, cy + qy * cr);
+        ctx.lineTo(cx + qx * cr - qx * 6 * U, cy + qy * cr);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = 'rgba(160, 245, 230,' + (0.6 + 0.3 * cp).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(cx, cy, 1.7 * U, 0, TAU); ctx.fill();
+  }
+
+  /* =========================================================
+     입력 & UI
+     ========================================================= */
+  var uiBar = document.getElementById('uiBar');
+  var hideTimer = null;
+  function showUI() {
+    uiBar.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiBar.classList.add('hide'); }, 3500);
+  }
+  function updateUI() {
+    document.getElementById('linkTxt').textContent = state.links;
+    document.getElementById('pairTxt').textContent = state.pairs;
+    document.getElementById('metaSub').textContent =
+      'STATIONS ' + state.stations.length + ' · CURSOR ' + Math.round(state.cursor.gx) + ',' + Math.round(state.cursor.gy) +
+      (state.obstacles.length ? ' · WALL ' + state.obstacles.length : '');
+  }
+  function moveCursor(dx, dy) {
+    var c = state.cursor;
+    c.gx = clamp(c.gx + dx * 4.5, BX + 2, GW - BX - 3);
+    c.gy = clamp(c.gy + dy * 3.5, BY + 2, GH - BY - 3);
+    updateUI();
+  }
+  function placeFood() {
+    var c = state.cursor;
+    var gx = Math.round(c.gx), gy = Math.round(c.gy);
+    // 이미 역이 아주 가까우면 무시
+    for (var i = 0; i < state.stations.length; i++) {
+      var s = state.stations[i];
+      if (Math.hypot(s.gx - gx, s.gy - gy) < 6) { c.pulse = 1; return; }
+    }
+    state.stations.push({ name: '먹이', gx: gx, gy: gy, user: true });
+    addFoodBlob(gx, gy, 1.0);
+    // 주변 장애물 제거
+    for (var oi = state.obstacles.length - 1; oi >= 0; oi--) {
+      var o = state.obstacles[oi];
+      if (Math.hypot(o.gx - gx, o.gy - gy) < 9) { clearObstacle(o); state.obstacles.splice(oi, 1); }
+    }
+    state.pairs = state.stations.length * (state.stations.length - 1) / 2;
+    c.pulse = 1;
+    blip(392, 0.14, 0.35);
+    updateUI();
+    labelLayout = null;
+  }
+  function paintObstacle(gx, gy, val) {
+    var r = 7, r2 = r * r;
+    for (var y = Math.max(BY, Math.floor(gy - r)); y <= Math.min(GH - 1 - BY, Math.ceil(gy + r)); y++) {
+      for (var x = Math.max(BX, Math.floor(gx - r)); x <= Math.min(GW - 1 - BX, Math.ceil(gx + r)); x++) {
+        var d2 = (x - gx) * (x - gx) + (y - gy) * (y - gy);
+        if (d2 <= r2) {
+          var idx = y * GW + x;
+          OBS[idx] = val ? 1 : 0;
+          if (val) { T0[idx] = 0; T1[idx] = 0; T2[idx] = 0; FOOD[idx] = 0; }
+        }
+      }
+    }
+  }
+  function clearObstacle(o) { paintObstacle(o.gx, o.gy, 0); }
+  function toggleObstacle() {
+    var c = state.cursor;
+    var gx = Math.round(c.gx), gy = Math.round(c.gy);
+    // 근처 기존 장애물 제거?
+    for (var i = 0; i < state.obstacles.length; i++) {
+      var o = state.obstacles[i];
+      if (Math.hypot(o.gx - gx, o.gy - gy) < 9) {
+        clearObstacle(o);
+        state.obstacles.splice(i, 1);
+        c.pulse = 1; blip(180, 0.12, 0.2); updateUI();
+        return;
+      }
+    }
+    if (state.obstacles.length >= 12) {
+      var old = state.obstacles.shift(); clearObstacle(old);
+    }
+    state.obstacles.push({ gx: gx, gy: gy });
+    paintObstacle(gx, gy, 1);
+    c.pulse = 1;
+    blip(140, 0.16, 0.25);
+    updateUI();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].indexOf(k) >= 0) e.preventDefault();
+    if (e.repeat && (k === 'Enter' || k === ' ')) return;
+    showUI();
+    if (k === 'ArrowLeft') moveCursor(-1, 0);
+    else if (k === 'ArrowRight') moveCursor(1, 0);
+    else if (k === 'ArrowUp') moveCursor(0, -1);
+    else if (k === 'ArrowDown') moveCursor(0, 1);
+    else if (k === 'Enter') placeFood();
+    else if (k === ' ') toggleObstacle();
+    else if (k === '1') setupCity(0);
+    else if (k === '2') setupCity(1);
+    else if (k === '3') setupCity(2);
+    else if (k === 'm' || k === 'M') toggleSound();
+  });
+
+  window.addEventListener('resize', function () {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    U = H / 720;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    labelLayout = null;
+  });
+
+  /* =========================================================
+     메인 루프
+     ========================================================= */
+  var lastTs = 0;
+  var linkTimer = 0;
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000) || 0.016;
+    lastTs = ts;
+    state.dtAvg = state.dtAvg ? state.dtAvg * 0.92 + dt * 0.08 : dt;
+    state.frame++;
+
+    stepSim();
+    linkTimer += dt;
+    if (linkTimer >= 1.6) { linkTimer = 0; checkConnections(false); updateUI(); }
+
+    state.cursor.pulse = Math.max(0, state.cursor.pulse - dt * 2.2);
+
+    renderTrails();
+    draw();
+
+    if (state.frame % 10 === 0) updateUI();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- boot ---------------- */
+  W = window.innerWidth; H = window.innerHeight;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  U = H / 720;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  setupCity(0);
+  showUI();
+  requestAnimationFrame(frame);
+
+  /* ---------------- test hooks ---------------- */
+  window.__slimeMetro = function () {
+    return {
+      city: state.city, cityName: CITIES[state.city].kr,
+      stations: state.stations.length,
+      stationPos: state.stations.map(function (s) { return { n: s.name, gx: +s.gx.toFixed(1), gy: +s.gy.toFixed(1) }; }),
+      obstacles: state.obstacles.length,
+      links: state.links, pairs: state.pairs,
+      cursor: { gx: +state.cursor.gx.toFixed(1), gy: +state.cursor.gy.toFixed(1) },
+      agents: nAg, steps: state.steps, frame: state.frame,
+      fps: state.dtAvg ? +(1 / state.dtAvg).toFixed(1) : 0,
+      soundOn: state.soundOn, audioState: audio.ctx ? audio.ctx.state : 'none',
+      audioErr: window.__audioErr || null,
+      prewarmDone: state.steps > 0
+    };
+  };
+  window.__slimeMetroStats = function () {
+    var sum0 = 0, sum1 = 0, sum2 = 0, occ = 0;
+    for (var i = 0; i < NCELL; i++) {
+      sum0 += T0[i]; sum1 += T1[i]; sum2 += T2[i];
+      if (fadeX[i % GW] > 0 && fadeY[(i / GW) | 0] > 0 && T0[i] + T1[i] + T2[i] > THR_LINK) occ++;
+    }
+    return { sum0: Math.round(sum0), sum1: Math.round(sum1), sum2: Math.round(sum2), occCells: occ, foodSum: +FOOD.reduce(function (a, b) { return a + b; }, 0).toFixed(1) };
+  };
+  window.__slimeMetroPulseTest = function () { slimeNote(3); return true; };
+  window.__slimeParams = function (o) {
+    o = o || {};
+    if (o.nAg != null) nAg = clamp(o.nAg | 0, 1000, N_AG_MAX);
+    if (o.SO != null) SO = o.SO;
+    if (o.ROT != null) ROT = o.ROT;
+    if (o.DEPOSIT != null) DEPOSIT = o.DEPOSIT;
+    if (o.DECAY != null) DECAY = o.DECAY;
+    if (o.CROSS != null) CROSS = o.CROSS;
+    if (o.FOOD_GAIN != null) FOOD_GAIN = o.FOOD_GAIN;
+    if (o.TONE_K != null) TONE_K = o.TONE_K;
+    if (o.THR != null) THR_LINK = o.THR;
+    if (o.reset) setupCity(state.city);
+    return { nAg: nAg, SO: SO, ROT: ROT, DEPOSIT: DEPOSIT, DECAY: DECAY, CROSS: CROSS, FOOD_GAIN: FOOD_GAIN, TONE_K: TONE_K, THR: THR_LINK };
+  };
+})();
+</script>
+</body>
+</html>

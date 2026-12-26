@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🪘 소리 모래판 — Chladni Sand</title>
+<style>
+  :root { --acc: 255, 214, 150; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000; color: #f7ecd8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: 7.5vw; top: 7.5vh; z-index: 5;
+    display: flex; align-items: center; gap: 9px;
+    font-size: clamp(10px, 0.85vw, 14px); font-weight: 700; letter-spacing: 0.28em;
+    color: rgba(var(--acc), 0.42);
+    text-shadow: 0 0 14px rgba(var(--acc), 0.20);
+    pointer-events: none; white-space: nowrap;
+  }
+  .ui-title .ico { font-size: 1.15em; letter-spacing: 0; opacity: 0.82; }
+
+  .ui-meta {
+    position: fixed; right: 7.5vw; top: 7.2vh; z-index: 5;
+    text-align: right; pointer-events: none; white-space: nowrap;
+  }
+  .ui-meta .nm {
+    font: 400 clamp(22px, 2.1vw, 34px)/1.05 Georgia, "Times New Roman", "DejaVu Serif", serif;
+    letter-spacing: 0.06em; color: rgba(255, 240, 214, 0.78);
+    text-shadow: 0 0 18px rgba(var(--acc), 0.22);
+  }
+  .ui-meta .nm b { font-weight: 400; color: rgba(var(--acc), 0.92); }
+  .ui-meta .sub {
+    margin-top: 4px;
+    font: 600 clamp(9px, 0.7vw, 11.5px)/1.4 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.2em; color: rgba(var(--acc), 0.44);
+  }
+  .ui-meta .sub .on { color: rgba(255, 206, 120, 0.85); }
+
+  /* 작은 발자국 메타 (좌상단, 타이틀 아래) */
+  .ui-left {
+    position: fixed; left: 7.5vw; top: 11.2vh; z-index: 5;
+    font: 600 clamp(9px, 0.7vw, 11.5px)/1.5 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.14em; color: rgba(var(--acc), 0.34);
+    pointer-events: none; white-space: nowrap;
+  }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; justify-content: center;
+    padding: 0 7.5vw 8.2vh;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.15vw, 18px);
+    border-radius: 999px;
+    background: rgba(14, 10, 5, 0.52);
+    border: 1px solid rgba(var(--acc), 0.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: clamp(10px, 0.84vw, 14px); font-weight: 600;
+    color: rgba(247, 236, 216, 0.46); white-space: nowrap;
+    transition: color 0.45s ease;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; letter-spacing: 0.05em;
+    border: 1px solid rgba(247, 236, 216, 0.26); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.7;
+  }
+  .chip.active { color: rgba(var(--acc), 0.95); }
+  .chip.active i { border-color: rgba(var(--acc), 0.85); color: rgba(var(--acc), 0.95); opacity: 1; }
+  .chip.sound.on { color: rgba(255, 224, 170, 0.94); }
+  .chip.sound.on i { border-color: rgba(255, 190, 110, 0.8); color: rgba(255, 214, 160, 0.95); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(var(--acc), 0.18); margin: 0 3px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="ui-title"><span class="ico">🪘</span>CHLADNI PLATE</div>
+
+<div class="ui-meta">
+  <div class="nm">n <b id="nTxt">3</b> · m <b id="mTxt">5</b></div>
+  <div class="sub" id="modeTxt">MANUAL · 15,000 GRAINS</div>
+</div>
+
+<div class="ui-left" id="freqTxt">f ∝ 3² + 5²</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip"><i>← →</i>n</span>
+    <span class="chip"><i>↑ ↓</i>m</span>
+    <span class="sep"></span>
+    <span class="chip" id="scatterChip"><i>OK</i>모래 뿌리기</span>
+    <span class="chip" id="autoChip"><i>SPACE</i>자동 연주</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>M</i><span id="soundTxt">🔇 소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     🪘 소리 모래판 — 클라드니 근사식
+     f(x,y) = cos(nπx)cos(mπy) − cos(mπx)cos(nπy)
+     마디선(f=0)으로 입자가 굴러가며 진폭 |f| ∝ 튐.
+     ========================================================= */
+  var cv = document.getElementById('stage');
+  var ctx = cv.getContext('2d', { alpha: false });
+  var W = 0, H = 0, DPR = 1, U = 1;
+
+  var N_PART = 15000;
+  var X = new Float32Array(N_PART), Y = new Float32Array(N_PART);
+  var VX = new Float32Array(N_PART), VY = new Float32Array(N_PART);
+  var SEED = new Float32Array(N_PART); // 입자별 개성(지터 위상)
+
+  var state = {
+    n: 3, m: 5,
+    auto: false,
+    autoIdx: 0,
+    autoTimer: 0,
+    soundOn: false,
+    scattered: 0,
+    frame: 0,
+    dtAvg: 0,
+    meanAbsF: 1,
+    intro: 0
+  };
+
+  var PRESETS = [
+    [3, 5], [4, 6], [2, 5], [5, 7], [4, 7], [3, 7],
+    [5, 8], [2, 7], [6, 8], [3, 8], [6, 9], [4, 9], [5, 9], [2, 9], [7, 9], [5, 10]
+  ];
+  var AUTO_PERIOD = 8.0;
+
+  /* ---------------- plate geometry ---------------- */
+  var plate = { x: 0, y: 0, s: 0 };
+  var buf = null, bufW = 0, bufCv = document.createElement('canvas'), bufCtx = null, bufImg = null, buf32 = null; // buf32 = Uint32 view
+  var accum = null;
+  // 저해상도 글로우 버퍼
+  var glowW = 0, glowCv = document.createElement('canvas'), glowCtx = null, glowImg = null, glow32 = null, glowAcc = null;
+
+  function layout() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    U = H / 720;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    var s = Math.min(H * 0.80, W * 0.56);
+    plate = { x: (W - s) / 2, y: (H - s) / 2, s: s };
+    // 오프스크린 입자 버퍼
+    bufW = Math.min(760, Math.round(s * Math.min(DPR, 1.5)));
+    bufCv.width = bufW; bufCv.height = bufW;
+    bufCtx = bufCv.getContext('2d');
+    bufImg = bufCtx.createImageData(bufW, bufW);
+    buf32 = new Uint32Array(bufImg.data.buffer);
+    accum = new Uint16Array(bufW * bufW);
+    glowW = Math.max(48, Math.round(bufW / 4));
+    glowCv.width = glowW; glowCv.height = glowW;
+    glowCtx = glowCv.getContext('2d');
+    glowImg = glowCtx.createImageData(glowW, glowW);
+    glow32 = new Uint32Array(glowImg.data.buffer);
+    glowAcc = new Uint16Array(glowW * glowW);
+  }
+
+  /* ---------------- sand helpers ---------------- */
+  function rand01(seedState) { return Math.random(); }
+  function scatterAll(soft) {
+    for (var i = 0; i < N_PART; i++) {
+      X[i] = Math.random();
+      Y[i] = Math.random();
+      VX[i] = (Math.random() - 0.5) * 0.006;
+      VY[i] = (Math.random() - 0.5) * 0.006;
+    }
+    state.scattered++;
+    state.intro = 1;
+  }
+  for (var i0 = 0; i0 < N_PART; i0++) SEED[i0] = Math.random();
+
+  /* =========================================================
+     WebAudio: n·m 연동 사인파 드론 (기본 OFF, M)
+     ========================================================= */
+  var audio = { ctx: null, master: null, osc1: null, osc2: null, sub: null, g1: null, g2: null, gsub: null, lfo: null };
+
+  function noteFreq(k) { // 정수 k → 온음계 주파수 (220Hz 기준)
+    return 220 * Math.pow(2, (k - 2) * 2 / 12);
+  }
+  function ensureAudio() {
+    if (audio.ctx) return audio.ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.55;
+      audio.master.connect(audio.ctx.destination);
+      var mk = function (type, f, g) {
+        var o = audio.ctx.createOscillator(); o.type = type; o.frequency.value = f;
+        var gn = audio.ctx.createGain(); gn.gain.value = g;
+        o.connect(gn); gn.connect(audio.master); o.start();
+        return { o: o, g: gn };
+      };
+      var a = mk('sine', noteFreq(state.n), 0.085);
+      var b = mk('sine', noteFreq(state.m) * 1.004, 0.075);
+      var sb = mk('triangle', noteFreq(state.n) * 0.5, 0.030);
+      audio.osc1 = a.o; audio.g1 = a.g;
+      audio.osc2 = b.o; audio.g2 = b.g;
+      audio.sub = sb.o; audio.gsub = sb.g;
+      // 느린 떨림 LFO
+      audio.lfo = audio.ctx.createOscillator(); audio.lfo.frequency.value = 0.18;
+      var lg = audio.ctx.createGain(); lg.gain.value = 0.022;
+      audio.lfo.connect(lg); lg.connect(audio.g1.gain); lg.connect(audio.g2.gain);
+      audio.lfo.start();
+    } catch (e) { audio.ctx = null; window.__audioErr = String(e && e.stack || e); }
+    return audio.ctx;
+  }
+  function updateAudioFreqs(glide) {
+    if (!audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    var f1 = noteFreq(state.n), f2 = noteFreq(state.m) * 1.004, f3 = f1 * 0.5;
+    if (glide) {
+      audio.osc1.frequency.setTargetAtTime(f1, t, 0.12);
+      audio.osc2.frequency.setTargetAtTime(f2, t, 0.12);
+      audio.sub.frequency.setTargetAtTime(f3, t, 0.12);
+    } else {
+      audio.osc1.frequency.value = f1; audio.osc2.frequency.value = f2; audio.sub.frequency.value = f3;
+    }
+  }
+  function toggleSound() {
+    state.soundOn = !state.soundOn;
+    var chip = document.getElementById('soundChip'), txt = document.getElementById('soundTxt');
+    chip.classList.toggle('on', state.soundOn);
+    txt.textContent = state.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+    if (state.soundOn) {
+      var ac = ensureAudio();
+      if (ac) {
+        if (ac.state === 'suspended') ac.resume();
+        updateAudioFreqs(false);
+        var t = ac.currentTime;
+        audio.master.gain.cancelScheduledValues(t);
+        audio.master.gain.setValueAtTime(0.0001, t);
+        audio.master.gain.exponentialRampToValueAtTime(0.55, t + 0.5);
+      } else {
+        state.soundOn = false; chip.classList.remove('on'); txt.textContent = '🔇 소리 지원 안됨';
+      }
+    } else if (audio.ctx) {
+      var t2 = audio.ctx.currentTime;
+      audio.master.gain.cancelScheduledValues(t2);
+      audio.master.gain.setTargetAtTime(0.0001, t2, 0.08);
+    }
+  }
+
+  /* =========================================================
+     물리: 1 프레임 = 2 서브스텝 (안정)
+     ========================================================= */
+  // 튜닝 상수 (dt=1/60 기준)
+  var K_FORCE = 0.20;   // -K f ∇f 강도
+  var DAMP = 0.955;     // 프레임당 감쇠
+  var JITTER = 2.2;     // 진폭 |f| 비례 무작위 튐 강도
+  var MAXV = 0.050;
+
+  function stepSand(dt) {
+    var n = state.n, m = state.m;
+    var np = n * Math.PI, mp = m * Math.PI;
+    var grav = 0; // (테이블은 수평)
+    var steps = 2;
+    var sdt = dt / steps;
+    var sub = 0, i;
+    for (sub = 0; sub < steps; sub++) {
+      for (i = 0; i < N_PART; i++) {
+        var x = X[i], y = Y[i];
+        var ax = np * x, bx = mp * x, ay = np * y, by = mp * y;
+        var A = Math.cos(ax), B = Math.cos(bx), Sa = Math.sin(ax), Sb = Math.sin(bx);
+        var C = Math.cos(ay), D = Math.cos(by), Sc = Math.sin(ay), Sd = Math.sin(by);
+        var f = A * D - B * C;
+        var gx = -np * Sa * D + mp * Sb * C;
+        var gy = -mp * A * Sd + np * B * Sc;
+        var af = Math.abs(f);
+        var vx = VX[i], vy = VY[i];
+        var k = K_FORCE * (1 + 0.35 * af); // 큰 진폭 지점은 더 세게 밀림
+        vx += (-k * f * gx) * dt * 0.055;
+        vy += (-k * f * gy) * dt * 0.055;
+        // 진폭 비례 튐 (무작위 방향)
+        var jit = (JITTER * 0.012) * af;
+        vx += (Math.random() - 0.5) * jit;
+        vy += (Math.random() - 0.5) * jit;
+        // 감쇠
+        var dm = Math.pow(DAMP, dt * 60);
+        vx *= dm; vy *= dm;
+        // 속도 상한
+        if (vx > MAXV) vx = MAXV; else if (vx < -MAXV) vx = -MAXV;
+        if (vy > MAXV) vy = MAXV; else if (vy < -MAXV) vy = -MAXV;
+        x += vx * dt * 60 * 0.55;
+        y += vy * dt * 60 * 0.55;
+        // 판 벽 반사
+        if (x < 0) { x = -x; vx = -vx * 0.45; }
+        else if (x > 1) { x = 2 - x; vx = -vx * 0.45; }
+        if (y < 0) { y = -y; vy = -vy * 0.45; }
+        else if (y > 1) { y = 2 - y; vy = -vy * 0.45; }
+        X[i] = x; Y[i] = y; VX[i] = vx; VY[i] = vy;
+      }
+    }
+  }
+
+  function computeMeanAbsF() {
+    var n = state.n, m = state.m, np = n * Math.PI, mp = m * Math.PI;
+    var s = 0, cnt = 0;
+    for (var i = 0; i < N_PART; i += 37) {
+      var x = X[i], y = Y[i];
+      var f = Math.cos(np * x) * Math.cos(mp * y) - Math.cos(mp * x) * Math.cos(np * y);
+      s += Math.abs(f); cnt++;
+    }
+    return s / cnt;
+  }
+
+  /* =========================================================
+     렌더
+     ========================================================= */
+  var G = 0;
+  function renderSand() {
+    G = bufW;
+    accum.fill(0);
+    var W0 = 520, W1 = 190, W2 = 60;
+    var limit = G - 2;
+    for (var i = 0; i < N_PART; i++) {
+      var ix = (X[i] * G) | 0, iy = (Y[i] * G) | 0;
+      if (ix < 1) ix = 1; else if (ix > limit) ix = limit;
+      if (iy < 1) iy = 1; else if (iy > limit) iy = limit;
+      var idx = iy * G + ix;
+      // 3x3 스플랫 (가산, 포화)
+      accum[idx] = Math.min(65535, accum[idx] + W0);
+      accum[idx - 1] = Math.min(65535, accum[idx - 1] + W1);
+      accum[idx + 1] = Math.min(65535, accum[idx + 1] + W1);
+      accum[idx - G] = Math.min(65535, accum[idx - G] + W1);
+      accum[idx + G] = Math.min(65535, accum[idx + G] + W1);
+      accum[idx - G - 1] = Math.min(65535, accum[idx - G - 1] + W2);
+      accum[idx - G + 1] = Math.min(65535, accum[idx - G + 1] + W2);
+      accum[idx + G - 1] = Math.min(65535, accum[idx + G - 1] + W2);
+      accum[idx + G + 1] = Math.min(65535, accum[idx + G + 1] + W2);
+    }
+    // 톤맵: 따뜻한 모래빛 (255, 228, 178) + 뜨거운 중심은 흰색
+    var u32 = buf32, n = G * G;
+    for (var p = 0; p < n; p++) {
+      var v = accum[p];
+      if (v === 0) { u32[p] = 0xFF000000; continue; }
+      var a = 1 - Math.exp(-v / 520);
+      var hot = a * a * a;
+      var r = Math.min(255, 255 * a * 1.0 + 40 * hot);
+      var g = Math.min(255, 224 * a + 55 * hot);
+      var b = Math.min(255, 162 * a + 110 * hot);
+      // little-endian RGBA
+      u32[p] = (255 << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+    }
+    bufCtx.putImageData(bufImg, 0, 0);
+    // ---- 글로우 레이어 (1/4 해상도, 3x3 박스 가산) ----
+    var g = glowW;
+    glowAcc.fill(0);
+    for (var j = 0; j < N_PART; j++) {
+      var gx2 = (X[j] * g) | 0, gy2 = (Y[j] * g) | 0;
+      if (gx2 < 1) gx2 = 1; else if (gx2 > g - 2) gx2 = g - 2;
+      if (gy2 < 1) gy2 = 1; else if (gy2 > g - 2) gy2 = g - 2;
+      var q = gy2 * g + gx2;
+      glowAcc[q] = Math.min(65535, glowAcc[q] + 300);
+      glowAcc[q - 1] += 90; glowAcc[q + 1] += 90; glowAcc[q - g] += 90; glowAcc[q + g] += 90;
+      glowAcc[q - g - 1] += 40; glowAcc[q - g + 1] += 40; glowAcc[q + g - 1] += 40; glowAcc[q + g + 1] += 40;
+    }
+    // 한 번 더 3x3 블러로 부드러운 번짐
+    var tmpG = glowAcc;
+    var gu = glow32, gn = g * g;
+    for (var gy = 1; gy < g - 1; gy++) {
+      for (var gx = 1; gx < g - 1; gx++) {
+        var qi = gy * g + gx;
+        var v = tmpG[qi] * 2 + tmpG[qi - 1] + tmpG[qi + 1] + tmpG[qi - g] + tmpG[qi + g];
+        var av = 1 - Math.exp(-v / 3400);
+        var rr = Math.min(255, 255 * av * 0.95);
+        var gg = Math.min(255, 190 * av * 0.85);
+        var bb = Math.min(255, 115 * av * 0.70);
+        gu[qi] = (255 << 24) | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
+      }
+    }
+    for (var q2 = 0; q2 < g; q2++) { gu[q2] = 0; gu[(g - 1) * g + q2] = 0; gu[q2 * g] = 0; gu[q2 * g + g - 1] = 0; }
+    glowCtx.putImageData(glowImg, 0, 0);
+  }
+
+  var ringT = 0;
+  function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    var px = plate.x, py = plate.y, s = plate.s;
+
+    // 판(플레이트) 실루엣: 아주 어두운 금속/유리 사각 + 얇은 테두리
+    ctx.save();
+    ctx.fillStyle = 'rgba(16, 14, 10, 0.55)';
+    ctx.strokeStyle = 'rgba(255, 214, 150, ' + (0.10 + 0.25 * ringT).toFixed(3) + ')';
+    ctx.lineWidth = 1.5 * U;
+    var r = s * 0.035;
+    ctx.beginPath();
+    ctx.moveTo(px + r, py);
+    ctx.arcTo(px + s, py, px + s, py + s, r);
+    ctx.arcTo(px + s, py + s, px, py + s, r);
+    ctx.arcTo(px, py + s, px, py, r);
+    ctx.arcTo(px, py, px + s, py, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 판 내부 미세한 결(원점 중앙 십자선은 생략 — 순수 검정감 유지)
+    ctx.restore();
+
+    // 모래 버퍼 그리기
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    // 1) 저해상도 글로우를 판 영역보다 약간 바깥까지 부드럽게 가산 (판 안쪽, 여백 침범 없음)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.55;
+    var gPad = s * 0.02;
+    ctx.drawImage(glowCv, px - gPad, py - gPad, s + gPad * 2, s + gPad * 2);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(bufCv, px, py, s, s);
+    ctx.restore();
+
+    // 유리 반사 한 줄기 (아주 옅게) — 판 안쪽만
+    if (ringT > 0.01) {
+      var gr = ctx.createRadialGradient(px + s * 0.5, py + s * 0.5, s * 0.30, px + s * 0.5, py + s * 0.5, s * 0.72);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(1, 'rgba(255, 206, 140,' + (0.05 * ringT).toFixed(3) + ')');
+      ctx.fillStyle = gr;
+      ctx.fillRect(px, py, s, s);
+    }
+
+    // 상단 살짝 밝은 판 테두리 하이라이트(판 안쪽, 8% 여백 유지)
+    ctx.strokeStyle = 'rgba(255, 232, 196, ' + (0.055 + 0.06 * ringT).toFixed(3) + ')';
+    ctx.lineWidth = 1 * U;
+    ctx.strokeRect(px + 1, py + 1, s - 2, s - 2);
+  }
+
+  /* =========================================================
+     UI
+     ========================================================= */
+  var uiBar = document.getElementById('uiBar');
+  var hideTimer = null;
+  function showUI() {
+    uiBar.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiBar.classList.add('hide'); }, 3500);
+  }
+  function updateUI() {
+    document.getElementById('nTxt').textContent = state.n;
+    document.getElementById('mTxt').textContent = state.m;
+    document.getElementById('modeTxt').innerHTML = (state.auto ? '<span class="on">AUTO-PLAY</span>' : 'MANUAL') + ' · 15,000 GRAINS';
+    document.getElementById('freqTxt').textContent = 'f ∝ n² + m² = ' + (state.n * state.n + state.m * state.m) + '  ·  ' + N_PART.toLocaleString() + ' grains';
+    document.getElementById('autoChip').classList.toggle('active', state.auto);
+  }
+
+  function setNM(n, m, fromAuto) {
+    if (n < 2) n = 2; if (n > 10) n = 10;
+    if (m < 2) m = 2; if (m > 10) m = 10;
+    if (n === m) return false;
+    state.n = n; state.m = m;
+    state.intro = Math.max(state.intro, 0.65);
+    if (!fromAuto) { state.auto = false; }
+    updateUI();
+    if (state.soundOn) updateAudioFreqs(true);
+    return true;
+  }
+  function changeN(dir) {
+    var n = state.n + dir;
+    if (n < 2 || n > 10) return;
+    if (n === state.m) n += dir; // n≠m 유지
+    if (n < 2 || n > 10) return;
+    state.auto = false;
+    setNM(n, state.m, false);
+  }
+  function changeM(dir) {
+    var m = state.m + dir;
+    if (m < 2 || m > 10) return;
+    if (m === state.n) m += dir;
+    if (m < 2 || m > 10) return;
+    state.auto = false;
+    setNM(state.n, m, false);
+  }
+  function toggleAuto() {
+    state.auto = !state.auto;
+    if (state.auto) {
+      // 현재 조합에서 가장 가까운 프리셋부터
+      state.autoIdx = 0;
+      for (var i = 0; i < PRESETS.length; i++) {
+        if (PRESETS[i][0] === state.n && PRESETS[i][1] === state.m) { state.autoIdx = (i + 1) % PRESETS.length; break; }
+      }
+      state.autoTimer = AUTO_PERIOD;
+    }
+    updateUI();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' ', 'Spacebar'].indexOf(k) >= 0) e.preventDefault();
+    if (e.repeat && (k === 'Enter' || k === ' ')) return;
+    showUI();
+    if (k === 'ArrowLeft') changeN(-1);
+    else if (k === 'ArrowRight') changeN(1);
+    else if (k === 'ArrowUp') changeM(1);
+    else if (k === 'ArrowDown') changeM(-1);
+    else if (k === 'Enter') { scatterAll(); updateUI(); }
+    else if (k === ' ' || k === 'Spacebar') toggleAuto();
+    else if (k === 'm' || k === 'M') toggleSound();
+  });
+  window.addEventListener('resize', layout);
+
+  /* =========================================================
+     메인 루프
+     ========================================================= */
+  var lastTs = 0;
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000) || 0.016;
+    lastTs = ts;
+    state.dtAvg = state.dtAvg ? state.dtAvg * 0.94 + dt * 0.06 : dt;
+    state.frame++;
+    if (state.intro > 0) state.intro = Math.max(0, state.intro - dt * 1.4);
+    ringT = Math.max(0, ringT - dt * 1.6);
+    if (state.auto) {
+      state.autoTimer -= dt;
+      if (state.autoTimer <= 0) {
+        state.autoTimer = AUTO_PERIOD;
+        var pr = PRESETS[state.autoIdx % PRESETS.length];
+        state.autoIdx++;
+        setNM(pr[0], pr[1], true);
+        ringT = 1;
+      }
+    }
+    stepSand(dt);
+    if (state.frame % 45 === 0) state.meanAbsF = computeMeanAbsF();
+    renderSand();
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- boot ---------------- */
+  layout();
+  scatterAll();
+  updateUI();
+  showUI();
+  requestAnimationFrame(frame);
+
+  /* ---------------- test hooks ---------------- */
+  window.__chladni = function () {
+    return {
+      n: state.n, m: state.m, count: N_PART, auto: state.auto, autoIdx: state.autoIdx,
+      soundOn: state.soundOn, audioState: audio.ctx ? audio.ctx.state : 'none', audioErr: window.__audioErr || null,
+      meanAbsF: +state.meanAbsF.toFixed(4),
+      currentMeanAbsF: +computeMeanAbsF().toFixed(4),
+      scattered: state.scattered, frame: state.frame,
+      fps: state.dtAvg ? +(1 / state.dtAvg).toFixed(1) : 0,
+      plate: { x: Math.round(plate.x), y: Math.round(plate.y), s: Math.round(plate.s) },
+      sample: [0, 1, 2].map(function (i) { return { x: +X[i * 100].toFixed(3), y: +Y[i * 100].toFixed(3) }; })
+    };
+  };
+  window.__chladniTarget = function () { return noteFreq(state.n); };
+  window.__chladniSet = function (o) {
+    if (o.K != null) K_FORCE = o.K;
+    if (o.damp != null) DAMP = o.damp;
+    if (o.jitter != null) JITTER = o.jitter;
+    if (o.maxv != null) MAXV = o.maxv;
+    return { K: K_FORCE, damp: DAMP, jitter: JITTER, maxv: MAXV };
+  };
+})();
+</script>
+</body>
+</html>

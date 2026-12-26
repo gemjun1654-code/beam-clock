@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>☢ 방 안의 안개상자 — Cloud Chamber</title>
+<style>
+  :root { --acc: 170, 218, 255; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000; color: #e9f3ff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: none;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: 7.5vw; top: 7.5vh; z-index: 5;
+    display: flex; align-items: center; gap: 9px;
+    font-size: clamp(10px, 0.85vw, 14px); font-weight: 700; letter-spacing: 0.28em;
+    color: rgba(var(--acc), 0.42);
+    text-shadow: 0 0 14px rgba(var(--acc), 0.20);
+    pointer-events: none; white-space: nowrap;
+  }
+  .ui-title .ico { font-size: 1.15em; letter-spacing: 0; opacity: 0.82; }
+
+  .ui-meta {
+    position: fixed; right: 7.5vw; top: 7.3vh; z-index: 5;
+    text-align: right; pointer-events: none; white-space: nowrap;
+  }
+  .ui-meta .big {
+    font: 400 clamp(20px, 1.9vw, 30px)/1.05 Georgia, "Times New Roman", "DejaVu Serif", serif;
+    letter-spacing: 0.05em; color: rgba(226, 240, 255, 0.78);
+    text-shadow: 0 0 16px rgba(var(--acc), 0.20);
+  }
+  .ui-meta .big b { font-weight: 400; color: rgba(var(--acc), 0.94); }
+  .ui-meta .sub {
+    margin-top: 4px;
+    font: 600 clamp(9px, 0.7vw, 11.5px)/1.4 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.18em; color: rgba(var(--acc), 0.44);
+  }
+  .ui-meta .sub .warm { color: rgba(255, 198, 120, 0.82); }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; justify-content: center;
+    padding: 0 7.5vw 8.2vh;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.15vw, 18px);
+    border-radius: 999px;
+    background: rgba(5, 10, 16, 0.52);
+    border: 1px solid rgba(var(--acc), 0.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: clamp(10px, 0.84vw, 14px); font-weight: 600;
+    color: rgba(233, 243, 255, 0.46); white-space: nowrap;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; letter-spacing: 0.05em;
+    border: 1px solid rgba(233, 243, 255, 0.26); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.7;
+  }
+  .chip.sound.on { color: rgba(255, 224, 170, 0.94); }
+  .chip.sound.on i { border-color: rgba(255, 190, 110, 0.8); color: rgba(255, 214, 160, 0.95); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(var(--acc), 0.18); margin: 0 3px; }
+  .bar-meter { display: inline-flex; align-items: center; gap: 5px; }
+  .bar-meter .track { width: clamp(40px, 4vw, 64px); height: 4px; border-radius: 2px; background: rgba(var(--acc), 0.16); overflow: hidden; }
+  .bar-meter .fill { height: 100%; width: 0%; border-radius: 2px; background: rgba(var(--acc), 0.85); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="ui-title"><span class="ico">☢</span>CLOUD CHAMBER</div>
+
+<div class="ui-meta">
+  <div class="big">B <b id="bTxt">0</b> mT</div>
+  <div class="sub" id="metaSub">TRACKS 0 · SOURCES 0</div>
+</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip"><i>← →</i>커서</span>
+    <span class="chip"><i>↑ ↓</i>자기장</span>
+    <span class="sep"></span>
+    <span class="chip"><i>OK</i>방사선원 놓기</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>M</i><span id="soundTxt">🔇 소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     ☢ 방 안의 안개상자 — 로런츠 힘 + 에너지 손실 + 다중 산란
+     알파: 짧고 굵게 / 뮤온: 길고 곧게 / 전자: 꼬불꼬불
+     ========================================================= */
+  var cv = document.getElementById('stage');
+  var ctx = cv.getContext('2d', { alpha: false });
+  var W = 0, H = 0, DPR = 1, U = 1;
+  var TAU = Math.PI * 2;
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  var ch = { x0: 0, y0: 0, x1: 0, y1: 0 }; // 안개상자 영역 (화면 여백 8~10% 확보)
+
+  var state = {
+    field: 0.0,          // 0..1 (표시는 ×120 mT)
+    cursor: { x: 0, y: 0, tx: 0, pulse: 0 },
+    pointerHold: 0,
+    soundOn: false,
+    clicks: 0,
+    spawnCount: 0,
+    tracks: [],
+    sources: [],
+    nextCosmic: 0.4,
+    tSim: 0
+  };
+
+  // 종별 물리 특성
+  var SPEC = {
+    alpha:    { tau: 3.2, w0: 4.6 * 1.0, bright: 1.12, curv: 1 / 260, scatter: 0.0040, col: [255, 250, 238], name: 'α' },
+    muon:     { tau: 4.2, w0: 1.50, bright: 1.05, curv: 1 / 760, scatter: 0.00015, col: [226, 242, 255], name: 'μ' },
+    electron: { tau: 2.9, w0: 1.65, bright: 1.00, curv: 1 / 26,  scatter: 0.135,  col: [214, 236, 255], name: 'e' }
+  };
+
+  /* ---------------- random helpers ---------------- */
+  var gaussCache = null;
+  function gauss() {
+    if (gaussCache !== null) { var v = gaussCache; gaussCache = null; return v; }
+    var u = 0, v2 = 0, s = 0;
+    do { u = Math.random() * 2 - 1; v2 = Math.random() * 2 - 1; s = u * u + v2 * v2; } while (s >= 1 || s === 0);
+    var m = Math.sqrt(-2 * Math.log(s) / s);
+    gaussCache = v2 * m;
+    return u * m;
+  }
+
+  /* ---------------- layout ---------------- */
+  function layout() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    U = H / 720;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ch = { x0: W * 0.085, y0: H * 0.105, x1: W * 0.915, y1: H * 0.895 };
+    SPEC.alpha.w0 = 4.6 * U; SPEC.muon.w0 = 1.55 * U; SPEC.electron.w0 = 1.75 * U;
+    if (!state.cursor.init) {
+      state.cursor.x = W * 0.5; state.cursor.tx = W * 0.5;
+      state.cursor.y = H * 0.5; state.cursor.init = true;
+    }
+  }
+
+  /* =========================================================
+     궤적 생성 (생성 시점의 전체 궤적을 미리 계산 → 불쑥 나타남)
+     ========================================================= */
+  function inChamber(x, y) { return x > ch.x0 && x < ch.x1 && y > ch.y0 && y < ch.y1; }
+
+  function buildTrack(species, x0, y0, dir, maxLen, chargeSign) {
+    var sp = SPEC[species];
+    var ds = 1.5 * U;
+    var B = state.field;
+    var kappa = B * sp.curv * (chargeSign || 1);
+    var scat = sp.scatter;
+    var pts = [x0, y0];
+    var x = x0, y = y0, phi = dir;
+    var len = 0, steps = 0, maxSteps = Math.ceil(maxLen / ds);
+    while (steps < maxSteps) {
+      var kk = kappa;
+      // 에너지 손실: 전자는 뒤로 갈수록 느려지며 더 심하게 꺾임
+      if (species === 'electron') kk *= (1 + 1.2 * (steps / maxSteps));
+      phi += kk * ds + gauss() * scat * Math.sqrt(ds / U);
+      x += Math.cos(phi) * ds; y += Math.sin(phi) * ds;
+      if (!inChamber(x, y)) break;
+      pts.push(x, y);
+      len += ds; steps++;
+    }
+    if (pts.length < 6) return null;
+    return {
+      species: species,
+      pts: new Float32Array(pts),
+      n: pts.length / 2,
+      age: 0, seed: Math.random() * 100,
+      sp: sp,
+      sign: chargeSign || 1
+    };
+  }
+
+  function spawnFromEdge(species) {
+    var sp = SPEC[species];
+    var per = 2 * ((ch.x1 - ch.x0) + (ch.y1 - ch.y0));
+    var r = Math.random() * per;
+    var w = ch.x1 - ch.x0, h = ch.y1 - ch.y0;
+    var x, y, tx, ty;
+    if (r < w) { x = ch.x0 + r; y = ch.y0; }
+    else if (r < w + h) { x = ch.x1; y = ch.y0 + (r - w); }
+    else if (r < 2 * w + h) { x = ch.x0 + (2 * w + h - r); y = ch.y1; }
+    else { x = ch.x0; y = ch.y1 - (r - 2 * w - h); }
+    // 안쪽의 임의 목표점을 향해 (가장자리에서 바로 나가버리지 않게)
+    tx = ch.x0 + w * (0.2 + Math.random() * 0.6);
+    ty = ch.y0 + h * (0.2 + Math.random() * 0.6);
+    var dir = Math.atan2(ty - y, tx - x);
+    var maxLen;
+    if (species === 'muon') maxLen = Math.max(w, h) * 1.4;
+    else if (species === 'electron') maxLen = W * (0.04 + Math.random() * 0.095);
+    else maxLen = W * (0.05 + Math.random() * 0.07);
+    var t = buildTrack(species, x, y, dir, maxLen, Math.random() < 0.5 ? 1 : -1);
+    if (t) { addTrack(t); return t; }
+    return null;
+  }
+
+  function spawnCosmic() {
+    var species = Math.random() < 0.42 ? 'muon' : 'electron';
+    if (species === 'electron') {
+      // 전자는 상자 안에서 태어나 제자리에서 꼬불꼬불 (짧고 구불구불)
+      var x = ch.x0 + (ch.x1 - ch.x0) * (0.15 + Math.random() * 0.70);
+      var y = ch.y0 + (ch.y1 - ch.y0) * (0.15 + Math.random() * 0.70);
+      var t = buildTrack('electron', x, y, Math.random() * TAU, W * (0.05 + Math.random() * 0.11), Math.random() < 0.5 ? 1 : -1);
+      if (t) addTrack(t);
+      return t;
+    }
+    return spawnFromEdge('muon');
+  }
+
+  function addTrack(t, preAge) {
+    if (preAge) t.age = preAge;
+    state.tracks.push(t);
+    state.spawnCount++;
+    geiger(t.species);
+    if (state.tracks.length > 70) state.tracks.shift();
+  }
+
+  function emitFromSource(src) {
+    // 알파 방출: 1~2개, 가끔 전자
+    var n = Math.random() < 0.35 ? 2 : 1;
+    for (var i = 0; i < n; i++) {
+      var dir = Math.random() * TAU;
+      var len = W * (0.045 + Math.random() * 0.065);
+      var t = buildTrack('alpha', src.x + Math.cos(dir) * 5 * U, src.y + Math.sin(dir) * 5 * U, dir, len, 1);
+      if (t) addTrack(t);
+    }
+    if (Math.random() < 0.16) {
+      var d2 = Math.random() * TAU;
+      var te = buildTrack('electron', src.x, src.y, d2, W * (0.05 + Math.random() * 0.09), Math.random() < 0.5 ? 1 : -1);
+      if (te) addTrack(te);
+    }
+  }
+
+  function placeSource(x, y) {
+    state.sources.push({ x: x, y: y, t: 0, timer: 0.15 + Math.random() * 0.3, born: state.tSim });
+    if (state.sources.length > 5) state.sources.shift();
+    state.cursor.pulse = 1;
+    updateMeta();
+  }
+
+  /* =========================================================
+     WebAudio: 가이거 계수기 클릭 (기본 OFF, M)
+     ========================================================= */
+  var audio = { ctx: null, master: null, noiseBuf: null, lastClick: 0 };
+  function ensureAudio() {
+    if (audio.ctx) return audio.ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.55;
+      audio.master.connect(audio.ctx.destination);
+      var sr = audio.ctx.sampleRate, len = Math.floor(sr * 0.5);
+      var buf = audio.ctx.createBuffer(1, len, sr);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      audio.noiseBuf = buf;
+    } catch (e) { audio.ctx = null; window.__audioErr = String(e && e.message || e); }
+    return audio.ctx;
+  }
+  function geiger(species) {
+    state.clicks++;
+    if (!state.soundOn || !audio.ctx || audio.ctx.state === 'suspended') return;
+    var now = audio.ctx.currentTime;
+    if (now - audio.lastClick < 0.035) return;
+    audio.lastClick = now;
+    var isA = species === 'alpha', isE = species === 'electron';
+    var freq = isA ? 3100 : isE ? 2500 : 2050;
+    var gainV = isA ? 0.34 : isE ? 0.20 : 0.16;
+    var src = audio.ctx.createBufferSource(); src.buffer = audio.noiseBuf;
+    var bp = audio.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = 1.1;
+    var g = audio.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(gainV, now + 0.0012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (isA ? 0.045 : 0.03));
+    src.connect(bp); bp.connect(g); g.connect(audio.master);
+    src.start(now, Math.random() * 0.3); src.stop(now + 0.06);
+    // 금속성 "틱" 배음
+    var osc = audio.ctx.createOscillator(); osc.type = 'square'; osc.frequency.value = freq * 0.62;
+    var og = audio.ctx.createGain();
+    og.gain.setValueAtTime(gainV * 0.22, now);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.014);
+    osc.connect(og); og.connect(audio.master);
+    osc.start(now); osc.stop(now + 0.02);
+  }
+  function toggleSound() {
+    state.soundOn = !state.soundOn;
+    var chip = document.getElementById('soundChip'), txt = document.getElementById('soundTxt');
+    chip.classList.toggle('on', state.soundOn);
+    txt.textContent = state.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+    if (state.soundOn) {
+      var ac = ensureAudio();
+      if (ac && ac.state === 'suspended') ac.resume();
+      if (!audio.ctx) { state.soundOn = false; chip.classList.remove('on'); txt.textContent = '🔇 소리 지원 안됨'; }
+    }
+  }
+
+  /* =========================================================
+     렌더
+     ========================================================= */
+  function drawMist() {
+    // 아주 옅은 과포화 증기 안개: 화면 가장자리는 완전 검정
+    var cx = W * 0.5, cy = H * 0.5;
+    var R = Math.min(W * 0.55, H * 0.72);
+    var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+    g.addColorStop(0, 'rgba(86, 120, 160, 0.055)');
+    g.addColorStop(0.55, 'rgba(52, 78, 110, 0.032)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    // 천천히 떠도는 안개 덩어리 두 개 (극히 옅게)
+    for (var k = 0; k < 2; k++) {
+      var mx = W * (0.5 + 0.24 * Math.sin(state.tSim * 0.055 + k * 2.4));
+      var my = H * (0.5 + 0.20 * Math.cos(state.tSim * 0.045 + k * 1.7));
+      var g2 = ctx.createRadialGradient(mx, my, 0, mx, my, R * 0.55);
+      g2.addColorStop(0, 'rgba(120, 160, 205, 0.028)');
+      g2.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(ch.x0, ch.y0, ch.x1 - ch.x0, ch.y1 - ch.y0);
+    }
+  }
+
+  function drawTrack(t) {
+    var sp = t.sp;
+    var age = t.age;
+    var fadeStart = sp.tau * 2.0, fadeEnd = sp.tau * 3.2;
+    if (age >= fadeEnd) return;
+    var a = sp.bright * Math.exp(-age / sp.tau);
+    if (age > fadeStart) a *= 1 - (age - fadeStart) / (fadeEnd - fadeStart);
+    if (a < 0.012) return;
+    var wBase = sp.w0 * (1 + 0.62 * Math.sqrt(age));
+    var reveal = Math.min(1, age / 0.11);
+    var nVis = Math.max(2, Math.ceil(t.n * reveal));
+    // 확산 흔들림 (굵은 알파는 크게, 얇은 뮤온·전자는 미세하게)
+    var amp = (0.12 + age * 0.16) * (sp.w0 / (1.6 * U)) * U;
+    var tS = state.tSim;
+    var sd = t.seed;
+    var driftX = Math.sin(tS * 0.22 + sd) * age * 0.5 * U;
+    var driftY = -age * 0.35 * U + Math.cos(tS * 0.19 + sd * 1.3) * age * 0.35 * U;
+    var pts = t.pts;
+    var col = sp.col;
+
+    // 경로 만들기
+    ctx.beginPath();
+    var firstX = pts[0] + driftX, firstY = pts[1] + driftY;
+    ctx.moveTo(firstX + amp * Math.sin(sd + tS * 0.8), firstY + amp * Math.cos(sd * 1.7 + tS * 0.6));
+    var stride = t.n > 260 ? 2 : 1;
+    for (var i = stride; i < nVis; i += stride) {
+      var ii = i * 2;
+      var ox = amp * Math.sin(i * 0.11 + tS * 0.9 + sd);
+      var oy = amp * Math.cos(i * 0.14 + tS * 0.7 + sd * 2.1);
+      ctx.lineTo(pts[ii] + driftX + ox, pts[ii + 1] + driftY + oy);
+    }
+    // 글로우 패스 (넓고 옅게)
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + (a * 0.12).toFixed(3) + ')';
+    ctx.lineWidth = wBase * 3.6 + 2 * U;
+    ctx.stroke();
+    // 중간 패스
+    ctx.strokeStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + (a * 0.28).toFixed(3) + ')';
+    ctx.lineWidth = wBase * 1.85;
+    ctx.stroke();
+    // 코어 패스
+    ctx.strokeStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + Math.min(1, a * 1.05).toFixed(3) + ')';
+    ctx.lineWidth = wBase * 0.86;
+    ctx.stroke();
+    // 나타나는 순간의 머리 점 (불쑥!)
+    if (reveal < 1) {
+      var hi = (nVis - 1) * 2;
+      var hx = pts[hi] + driftX, hy = pts[hi + 1] + driftY;
+      var hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, 10 * U);
+      hg.addColorStop(0, 'rgba(255,255,255,' + (0.85 * a).toFixed(3) + ')');
+      hg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(hx, hy, 10 * U, 0, TAU); ctx.fill();
+    }
+  }
+
+  function drawSources() {
+    for (var i = 0; i < state.sources.length; i++) {
+      var s = state.sources[i];
+      var age = state.tSim - s.born;
+      var pulse = 0.72 + 0.28 * Math.sin(state.tSim * 2.2 + i * 1.7);
+      var R = 20 * U;
+      var g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, R);
+      g.addColorStop(0, 'rgba(255, 232, 190,' + (0.85 * pulse).toFixed(3) + ')');
+      g.addColorStop(0.25, 'rgba(255, 184, 96,' + (0.45 * pulse).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255, 140, 40, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(s.x, s.y, R, 0, TAU); ctx.fill();
+      // 원천 코어
+      ctx.fillStyle = 'rgba(255, 244, 220,' + (0.85 * pulse + 0.1).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(s.x, s.y, 3.2 * U, 0, TAU); ctx.fill();
+      // 배치 직후 확산 고리
+      if (age < 0.9) {
+        var pr = (age / 0.9) * 42 * U;
+        ctx.strokeStyle = 'rgba(255, 200, 130,' + (0.5 * (1 - age / 0.9)).toFixed(3) + ')';
+        ctx.lineWidth = 1.6 * U;
+        ctx.beginPath(); ctx.arc(s.x, s.y, pr, 0, TAU); ctx.stroke();
+      }
+    }
+  }
+
+  function drawCursor() {
+    var c = state.cursor;
+    var p = c.pulse;
+    var r = (14 + 8 * p) * U;
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.strokeStyle = 'rgba(190, 224, 255,' + (0.30 + 0.45 * p).toFixed(3) + ')';
+    ctx.lineWidth = 1.3 * U;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+    // 십자선 4개
+    var t0 = r + 4 * U, t1 = r + 11 * U;
+    ctx.beginPath();
+    ctx.moveTo(t0, 0); ctx.lineTo(t1, 0);
+    ctx.moveTo(-t0, 0); ctx.lineTo(-t1, 0);
+    ctx.moveTo(0, t0); ctx.lineTo(0, t1);
+    ctx.moveTo(0, -t0); ctx.lineTo(0, -t1);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(210, 234, 255,' + (0.55 + 0.4 * p).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(0, 0, 1.7 * U, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    drawMist();
+
+    // 안개상자 영역 밖은 완전 검정 유지 (궤적이 경계를 넘지 않도록 클립)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ch.x0, ch.y0, ch.x1 - ch.x0, ch.y1 - ch.y0);
+    ctx.clip();
+    // 오래된 트랙부터
+    for (var i = 0; i < state.tracks.length; i++) drawTrack(state.tracks[i]);
+    drawSources();
+    drawCursor();
+    ctx.restore();
+
+    // 상자 내부 모서리 페이드 (가장자리 빛 최소화)
+    var eg = ctx.createLinearGradient(0, ch.y0, 0, ch.y0 + H * 0.06);
+    eg.addColorStop(0, 'rgba(0,0,0,0.9)'); eg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = eg; ctx.fillRect(0, ch.y0, W, H * 0.06);
+    var eg2 = ctx.createLinearGradient(0, ch.y1, 0, ch.y1 - H * 0.06);
+    eg2.addColorStop(0, 'rgba(0,0,0,0.9)'); eg2.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = eg2; ctx.fillRect(0, ch.y1 - H * 0.06, W, H * 0.06);
+    var eg3 = ctx.createLinearGradient(ch.x0, 0, ch.x0 + W * 0.05, 0);
+    eg3.addColorStop(0, 'rgba(0,0,0,0.9)'); eg3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = eg3; ctx.fillRect(ch.x0, 0, W * 0.05, H);
+    var eg4 = ctx.createLinearGradient(ch.x1, 0, ch.x1 - W * 0.05, 0);
+    eg4.addColorStop(0, 'rgba(0,0,0,0.9)'); eg4.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = eg4; ctx.fillRect(ch.x1 - W * 0.05, 0, W * 0.05, H);
+  }
+
+  /* =========================================================
+     UI / 입력
+     ========================================================= */
+  var uiBar = document.getElementById('uiBar');
+  var hideTimer = null;
+  function showUI() {
+    uiBar.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiBar.classList.add('hide'); }, 3500);
+  }
+  function updateMeta() {
+    document.getElementById('bTxt').textContent = Math.round(state.field * 120);
+    document.getElementById('metaSub').innerHTML =
+      'TRACKS ' + state.tracks.length + ' · SOURCES <span class="warm">' + state.sources.length + '</span>' +
+      (state.field > 0.02 ? ' · B-FIELD ON' : ' · B-FIELD OFF');
+  }
+  function setField(v) {
+    state.field = clamp(v, 0, 1);
+    updateMeta();
+  }
+
+  function moveCursor(dx, dy) {
+    var c = state.cursor;
+    c.x = clamp(c.x + dx * W * 0.035, ch.x0 + 14 * U, ch.x1 - 14 * U);
+  }
+
+  function onKey(e) {
+    var k = e.key;
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].indexOf(k) >= 0) e.preventDefault();
+    showUI();
+    if (k === 'ArrowLeft') moveCursor(-1, 0);
+    else if (k === 'ArrowRight') moveCursor(1, 0);
+    else if (k === 'ArrowUp') setField(state.field + 0.08);
+    else if (k === 'ArrowDown') setField(state.field - 0.08);
+    else if ((k === 'Enter' || k === ' ') && !e.repeat) placeSource(state.cursor.x, state.cursor.y);
+    else if (k === 'm' || k === 'M') toggleSound();
+  }
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('resize', layout);
+
+  // 마우스: 커서 이동 + 클릭으로 방사선원 배치 (부가 기능)
+  window.addEventListener('pointermove', function (e) {
+    var c = state.cursor;
+    c.x = clamp(e.clientX, ch.x0 + 14 * U, ch.x1 - 14 * U);
+    c.y = clamp(e.clientY, ch.y0 + 14 * U, ch.y1 - 14 * U);
+    state.pointerHold = 6;
+    state.pointerActive = true;
+  });
+  window.addEventListener('pointerdown', function (e) {
+    if (!state.pointerActive) return;
+    placeSource(state.cursor.x, state.cursor.y);
+    showUI();
+  });
+
+  /* =========================================================
+     메인 루프
+     ========================================================= */
+  var lastTs = 0;
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000) || 0.016;
+    lastTs = ts;
+    state.tSim += dt;
+
+    // 커서: 좌우 키 + 느린 상하 부유 (또는 수동/포인터)
+    var c = state.cursor;
+    if (state.pointerHold > 0) state.pointerHold -= dt;
+    else if (state.pointerActive && state.pointerHold <= 0) {
+      // 포인터를 놓으면 다시 부유 시작
+      state.pointerActive = false;
+    }
+    if (!state.pointerActive) {
+      var cy = 0.5 + 0.30 * Math.sin(state.tSim * 0.42);
+      var targetY = H * cy;
+      c.y += (targetY - c.y) * Math.min(1, dt * 2.5);
+    }
+    c.pulse = Math.max(0, c.pulse - dt * 1.7);
+
+    // 우주선 배경 트랙
+    state.nextCosmic -= dt;
+    if (state.nextCosmic <= 0) {
+      state.nextCosmic = 0.65 + Math.random() * 1.35;
+      spawnCosmic();
+    }
+    // 방사선원 방출
+    for (var i = 0; i < state.sources.length; i++) {
+      var s = state.sources[i];
+      s.timer -= dt;
+      if (s.timer <= 0) {
+        s.timer = 0.42 + Math.random() * 0.55;
+        emitFromSource(s);
+      }
+    }
+    // 트랙 노화/정리
+    var tr = state.tracks;
+    for (var j = tr.length - 1; j >= 0; j--) {
+      tr[j].age += dt;
+      if (tr[j].age > tr[j].sp.tau * 3.2) tr.splice(j, 1);
+    }
+
+    draw();
+    if (Math.floor(state.tSim * 2) !== Math.floor((state.tSim - dt) * 2)) updateMeta();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- boot ---------------- */
+  layout();
+  updateMeta();
+  showUI();
+  // 초기 우주선 트랙 몇 개 미리 심기 (첫 화면이 비지 않게)
+  (function prefill() {
+    for (var i = 0; i < 6; i++) {
+      var t = spawnFromEdge(Math.random() < 0.55 ? 'muon' : 'electron');
+      if (t) t.age = 0.15 + Math.random() * 1.6;
+    }
+  })();
+  requestAnimationFrame(frame);
+
+  /* ---------------- test hooks ---------------- */
+  window.__cloudChamber = function () {
+    var counts = { alpha: 0, muon: 0, electron: 0 };
+    for (var i = 0; i < state.tracks.length; i++) counts[state.tracks[i].species]++;
+    return {
+      field: +state.field.toFixed(2), mT: Math.round(state.field * 120),
+      cursor: { x: Math.round(state.cursor.x), y: Math.round(state.cursor.y) },
+      sources: state.sources.length, tracks: state.tracks.length, species: counts,
+      clicks: state.clicks, spawnCount: state.spawnCount,
+      soundOn: state.soundOn, audioState: audio.ctx ? audio.ctx.state : 'none',
+      audioErr: window.__audioErr || null,
+      chamber: { x0: Math.round(ch.x0), y0: Math.round(ch.y0), x1: Math.round(ch.x1), y1: Math.round(ch.y1) },
+      details: state.tracks.map(function (t) {
+        var ptsS = [];
+        for (var q = 0; q < t.n; q += Math.max(1, Math.floor(t.n / 12))) ptsS.push([Math.round(t.pts[q * 2]), Math.round(t.pts[q * 2 + 1])]);
+        return { sp: t.species, len: Math.round((t.n - 1) * 1.5 * U), age: +t.age.toFixed(1), pts: ptsS };
+      }),
+      tSim: +state.tSim.toFixed(2)
+    };
+  };
+  // 테스트용: 즉시 알파/뮤온/전자 트랙 주입
+  window.__cloudChamberInject = function (species) {
+    if (species === 'alpha') {
+      var d = Math.random() * TAU;
+      var t = buildTrack('alpha', W * 0.5 + Math.cos(d) * 30, H * 0.5 + Math.sin(d) * 30, d, W * 0.09, 1);
+      if (t) addTrack(t);
+      return !!t;
+    }
+    if (species === 'electron') {
+      var d2 = Math.random() * TAU;
+      var te = buildTrack('electron', W * 0.62, H * 0.42, d2, W * 0.12, Math.random() < 0.5 ? 1 : -1);
+      if (te) addTrack(te);
+      return !!te;
+    }
+    return !!spawnFromEdge(species);
+  };
+})();
+</script>
+</body>
+</html>

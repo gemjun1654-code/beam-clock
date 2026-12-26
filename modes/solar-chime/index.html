@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌬 태양풍 풍경 — Solar Chime</title>
+<style>
+  :root { --acc: 150, 214, 255; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000000; color: #e8f4ff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .ui-title {
+    position: fixed; left: 7.5vw; top: 7.5vh; z-index: 5;
+    display: flex; align-items: center; gap: 9px;
+    font-size: clamp(10px, 0.85vw, 14px); font-weight: 700; letter-spacing: 0.28em;
+    color: rgba(var(--acc), 0.42);
+    text-shadow: 0 0 14px rgba(var(--acc), 0.20);
+    pointer-events: none; white-space: nowrap;
+  }
+  .ui-title .ico { font-size: 1.15em; letter-spacing: 0; opacity: 0.82; }
+
+  .ui-meta {
+    position: fixed; right: 7.5vw; top: 7.5vh; z-index: 5;
+    text-align: right; pointer-events: none; white-space: nowrap;
+    font: 600 clamp(9px, 0.72vw, 12px)/1.55 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: 0.14em; color: rgba(var(--acc), 0.46);
+  }
+  .ui-meta .big { font-size: 1.45em; letter-spacing: 0.08em; color: rgba(214, 236, 255, 0.72); }
+  .ui-meta .tag { color: rgba(var(--acc), 0.70); }
+  .ui-meta .tag.sim { color: rgba(255, 190, 110, 0.72); }
+  .ui-meta .sub { opacity: 0.72; }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; justify-content: center;
+    padding: 0 7.5vw 8.2vh;
+    pointer-events: none;
+    opacity: 1; transition: opacity 1.15s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.15vw, 18px);
+    border-radius: 999px;
+    background: rgba(5, 10, 16, 0.50);
+    border: 1px solid rgba(var(--acc), 0.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: clamp(10px, 0.84vw, 14px); font-weight: 600;
+    color: rgba(232, 244, 255, 0.46); white-space: nowrap;
+    transition: color 0.45s ease;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; letter-spacing: 0.05em;
+    border: 1px solid rgba(232, 244, 255, 0.26); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.7;
+  }
+  .chip.active { color: rgba(var(--acc), 0.95); }
+  .chip.active i { border-color: rgba(var(--acc), 0.85); color: rgba(var(--acc), 0.95); opacity: 1; }
+  .chip.sound.on { color: rgba(255, 224, 170, 0.94); }
+  .chip.sound.on i { border-color: rgba(255, 190, 110, 0.8); color: rgba(255, 214, 160, 0.95); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(var(--acc), 0.18); margin: 0 3px; }
+  .keystip { font-size: clamp(9px, 0.74vw, 12px); font-weight: 600; letter-spacing: 0.06em; color: rgba(232, 244, 255, 0.30); white-space: nowrap; padding-left: 2px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="ui-title"><span class="ico">🌬</span>SOLAR WIND CHIME</div>
+
+<div class="ui-meta">
+  <div class="big" id="metaWind">— km/s · — p/cm³</div>
+  <div class="sub" id="metaSrc"><span class="tag" id="metaTag">연결 중</span> · NOAA SWPC RTSW</div>
+</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip"><i>← →</i>손바람</span>
+    <span class="chip" id="sensChip"><i>↑ ↓</i>감도 <b id="sensTxt">1.0×</b></span>
+    <span class="sep"></span>
+    <span class="chip mat active" data-m="glass"><i>1</i>유리</span>
+    <span class="chip mat" data-m="bronze"><i>2</i>청동</span>
+    <span class="chip mat" data-m="bamboo"><i>3</i>대나무</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>M</i><span id="soundTxt">🔇 소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     🌬 태양풍 풍경(風磬) — NOAA 실시간 태양풍 → 진자 물리
+     ========================================================= */
+  var cv = document.getElementById('stage');
+  var ctx = cv.getContext('2d', { alpha: false });
+  var W = 0, H = 0, DPR = 1, U = 1; // U = H/720 기준 스케일
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  var TAU = Math.PI * 2;
+
+  /* ---------------- state ---------------- */
+  var state = {
+    material: 'glass',
+    sensitivity: 1.0,
+    soundOn: false,
+    source: 'connecting',   // 'noaa' | 'sim' | 'connecting'
+    speed: 415,             // km/s
+    density: 1.8,           // p/cm^3
+    speedSmooth: 415,
+    densitySmooth: 1.8,
+    history: [],            // 최근 속도 샘플(스파크라인용)
+    strikes: 0,
+    handDir: 0,
+    handPower: 0,
+    handFlash: 0,           // 좌우 손바람 시각 피드백
+    lastFetchOk: false,
+    fetchedAt: 0,
+    fetchState: 'idle'
+  };
+
+  var chimes = [];
+  var dust = [];
+  var sparks = [];
+  var rod = { x0: 0, x1: 0, top: 0, sag: 0 };
+  var tSim = 0;
+  var lastTs = 0;
+
+  /* ---------------- materials ---------------- */
+  // 렌더·소리·길이 특성
+  var MATS = {
+    glass: {
+      kr: '유리', label: 'GLASS',
+      lenMin: 0.36, lenMax: 0.54, w: 0.0145,
+      freqs: [1174.7, 1318.5, 1480.0, 1568.0, 1760.0, 1975.5, 2093.0, 2349.3, 2637.0],
+      partials: [[1, 1.0], [2.32, 0.42], [4.25, 0.22], [6.63, 0.10], [9.38, 0.05]],
+      decay: 2.8, acc: [150, 214, 255]
+    },
+    bronze: {
+      kr: '청동', label: 'BRONZE',
+      lenMin: 0.155, lenMax: 0.265, w: 0.052,
+      freqs: [440.0, 493.9, 587.3, 659.3, 740.0, 880.0, 987.8, 1174.7, 1318.5],
+      partials: [[1, 1.0], [2.0, 0.50], [2.98, 0.30], [4.07, 0.15], [5.43, 0.07]],
+      decay: 3.6, acc: [255, 190, 105]
+    },
+    bamboo: {
+      kr: '대나무', label: 'BAMBOO',
+      lenMin: 0.30, lenMax: 0.50, w: 0.018,
+      freqs: [523.3, 587.3, 659.3, 784.0, 880.0, 987.8, 1046.5, 1174.7, 1318.5],
+      partials: [[1, 1.0], [2.76, 0.36], [5.40, 0.14]],
+      decay: 0.42, acc: [186, 226, 140]
+    }
+  };
+
+  var LEN_PATTERN = [0.86, 0.62, 0.78, 0.50, 0.100, 0.72, 0.44, 0.92, 0.56]; // 0..1 비율
+  var N_CHIME = 9;
+
+  function buildChimes(keepAngles) {
+    var mat = MATS[state.material];
+    var rnd = mulberry32(state.material === 'glass' ? 11 : state.material === 'bronze' ? 22 : 33);
+    var newChimes = [];
+    for (var i = 0; i < N_CHIME; i++) {
+      var u = (i + 0.5) / N_CHIME;
+      var x = W * (0.12 + 0.76 * u) + (rnd() - 0.5) * W * 0.012;
+      var y = cableY(x);
+      var lenPx = H * lerp(mat.lenMin, mat.lenMax, LEN_PATTERN[i]) * (0.96 + rnd() * 0.08);
+      var wPx = H * mat.w * (0.88 + rnd() * 0.26);
+      var str = H * 0.036;
+      var Lcm = str + lenPx * 0.55;
+      var prev = keepAngles && chimes[i] ? chimes[i] : null;
+      var reachX = str + lenPx + wPx * 0.3;
+      var limR = Math.asin(clamp((W * 0.905 - x) / reachX, -1, 1));
+      var limL = Math.asin(clamp((W * 0.095 - x) / reachX, -1, 1));
+      newChimes.push({
+        i: i, px: x, py: y, str: str, len: lenPx, w: wPx, Lcm: Lcm,
+        limR: Math.min(0.90, limR), limL: Math.max(-0.90, limL),
+        theta: prev ? prev.theta * 0.9 : (rnd() - 0.5) * 0.06,
+        omega: prev ? prev.omega : (rnd() - 0.5) * 0.12,
+        ph1: rnd() * TAU, ph2: rnd() * TAU, ph3: rnd() * TAU,
+        f1: 0.55 + rnd() * 0.25, f2: 1.7 + rnd() * 0.7, f3: 3.9 + rnd() * 1.4,
+        flash: 0, strikeCool: 0, prevOmega: 0,
+        hue: rnd(),
+        node: rnd() > 0.5 ? 0.36 : 0.62
+      });
+    }
+    chimes = newChimes;
+    buildDust();
+  }
+
+  function cableY(x) {
+    var t = clamp((x - rod.x0) / (rod.x1 - rod.x0), 0, 1);
+    return rod.top + rod.sag * 4 * t * (1 - t);
+  }
+
+  function buildDust() {
+    var rnd = mulberry32(777);
+    dust = [];
+    for (var i = 0; i < 46; i++) {
+      dust.push({
+        x: W * (0.09 + rnd() * 0.82),
+        y: H * (0.10 + rnd() * 0.76),
+        r: (0.5 + rnd() * 1.1) * U,
+        a: 0.05 + rnd() * 0.13,
+        vx: (6 + rnd() * 22) * U,
+        ph: rnd() * TAU,
+        sp: 0.4 + rnd() * 1.2
+      });
+    }
+  }
+
+  function layout() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    U = H / 720;
+    cv.width = Math.round(W * DPR);
+    cv.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    rod = { x0: W * 0.115, x1: W * 0.885, top: H * 0.128, sag: H * 0.050 };
+    buildChimes(true);
+  }
+
+  /* =========================================================
+     NOAA SWPC 실시간 태양풍 (rtsw_wind_1m.json) + 폴백 시뮬레이션
+     ========================================================= */
+  var NOAA_URL = 'https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json';
+  var fetchTimer = null;
+
+  function parseNoaa(data) {
+    if (!Array.isArray(data) || data.length < 5) throw new Error('bad payload');
+    // active === true (현재 운용 위성, SOLAR1) 우선, 없으면 유효 샘플 최다 source
+    var act = data.filter(function (x) {
+      return x && x.active === true && typeof x.proton_speed === 'number' && typeof x.proton_density === 'number'
+        && isFinite(x.proton_speed) && isFinite(x.proton_density) && x.proton_speed > 100 && x.proton_speed < 3000;
+    });
+    if (act.length < 5) {
+      var bySrc = {};
+      for (var k = 0; k < data.length; k++) {
+        var d = data[k];
+        if (!d || typeof d.proton_speed !== 'number' || typeof d.proton_density !== 'number') continue;
+        if (!(d.proton_speed > 100 && d.proton_speed < 3000)) continue;
+        (bySrc[d.source] = bySrc[d.source] || []).push(d);
+      }
+      var best = null;
+      for (var s in bySrc) if (!best || bySrc[s].length > best.length) best = bySrc[s];
+      if (!best) throw new Error('no valid samples');
+      act = best;
+    }
+    act.sort(function (a, b) { return String(a.time_tag).localeCompare(String(b.time_tag)); });
+    var last = act[act.length - 1];
+    var hist = act.slice(-40).map(function (x) { return x.proton_speed; });
+    return {
+      speed: last.proton_speed,
+      density: clamp(last.proton_density, 0.05, 60),
+      time: last.time_tag,
+      source: last.source || 'DSCOVR/ACE',
+      hist: hist
+    };
+  }
+
+  function loadNoaa() {
+    if (state.fetchState === 'loading') return;
+    state.fetchState = 'loading';
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 9000);
+    fetch(NOAA_URL, { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (data) {
+        clearTimeout(to);
+        var p = parseNoaa(data);
+        state.speed = p.speed; state.density = p.density;
+        state.history = p.hist;
+        state.source = 'noaa'; state.fetchState = 'ok';
+        state.lastFetchOk = true; state.fetchedAt = Date.now();
+        state.noaaSource = p.source; state.noaaTime = p.time;
+        updateMetaUI();
+        scheduleFetch(300000); // 5분마다 갱신
+      })
+      .catch(function (err) {
+        clearTimeout(to);
+        state.fetchState = 'fail';
+        state.lastFetchOk = false;
+        state.fetchError = String(err && err.message || err);
+        if (state.source !== 'noaa') state.source = 'sim';
+        updateMetaUI();
+        scheduleFetch(state.source === 'noaa' ? 120000 : 45000); // 실패 시 재시도
+      });
+  }
+  function scheduleFetch(ms) {
+    if (fetchTimer) clearTimeout(fetchTimer);
+    fetchTimer = setTimeout(loadNoaa, ms);
+  }
+
+  // 현실적 시뮬레이션 폴백: 느린 표류 + 가끔 돌풍
+  var simSeed = mulberry32(1234);
+  var simTarget = { speed: 420, density: 2.2, next: 0 };
+  function updateSimWind(dt) {
+    if (state.source === 'noaa') return;
+    simTarget.next -= dt;
+    if (simTarget.next <= 0) {
+      simTarget.next = 14 + simSeed() * 22;
+      var gust = simSeed() < 0.18 ? 1.5 + simSeed() * 0.9 : 1;
+      simTarget.speed = clamp(360 + simSeed() * 90 * gust, 300, 760);
+      simTarget.density = clamp(1.4 + simSeed() * 3.2 * gust, 0.4, 14);
+    }
+    state.speed = lerp(state.speed, simTarget.speed, 1 - Math.exp(-dt * 0.08));
+    state.density = lerp(state.density, simTarget.density, 1 - Math.exp(-dt * 0.08));
+    state.history.push(state.speed);
+    if (state.history.length > 120) state.history.shift();
+    if (state.source === 'connecting') state.source = 'sim';
+  }
+
+  /* =========================================================
+     WebAudio (기본 OFF, M 토글)
+     ========================================================= */
+  var audio = { ctx: null, master: null, windGain: null, windSrc: null, noiseBuf: null };
+  function ensureAudio() {
+    if (audio.ctx) return audio.ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = 0.34;
+      audio.master.connect(audio.ctx.destination);
+      // 바람 소리용 노이즈 버퍼
+      var sr = audio.ctx.sampleRate, len = sr * 2;
+      var buf = audio.ctx.createBuffer(1, len, sr);
+      var ch = buf.getChannelData(0);
+      var last = 0;
+      for (var i = 0; i < len; i++) {
+        var wv = Math.random() * 2 - 1;
+        last = last * 0.92 + wv * 0.08; // 브라운 계열
+        ch[i] = last * 2.6 + wv * 0.10;
+      }
+      audio.noiseBuf = buf;
+      var src = audio.ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      var bp = audio.ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.55;
+      var g = audio.ctx.createGain(); g.gain.value = 0.0;
+      src.connect(bp); bp.connect(g); g.connect(audio.master);
+      src.start();
+      audio.windGain = g; audio.windFilter = bp; audio.windSrc = src;
+    } catch (e) { audio.ctx = null; }
+    return audio.ctx;
+  }
+
+  function synthStrike(ch, strength, pitchJitter) {
+    if (!state.soundOn || !audio.ctx || audio.ctx.state === 'suspended') return;
+    var mat = MATS[state.material];
+    var now = audio.ctx.currentTime;
+    var base = mat.freqs[ch.i % mat.freqs.length] * (0.985 + pitchJitter * 0.03);
+    var sl = clamp(strength, 0.1, 1.0);
+    var dur = mat.decay * (state.material === 'glass' ? (0.7 + 0.3 * sl) : 1);
+    for (var p = 0; p < mat.partials.length; p++) {
+      var ratio = mat.partials[p][0], amp = mat.partials[p][1];
+      var osc = audio.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = base * ratio * (1 + (Math.random() - 0.5) * 0.002);
+      var g = audio.ctx.createGain();
+      var peak = 0.13 * amp * sl;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(peak, now + 0.004 + 0.004 * p);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur / (1 + p * 0.55));
+      osc.connect(g); g.connect(audio.master);
+      osc.start(now); osc.stop(now + dur + 0.05);
+    }
+    //대나무: 부딪히는 공기감
+    if (state.material === 'bamboo') {
+      var nsrc = audio.ctx.createBufferSource(); nsrc.buffer = audio.noiseBuf;
+      var nf = audio.ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = base * 1.6; nf.Q.value = 2.2;
+      var ng = audio.ctx.createGain();
+      ng.gain.setValueAtTime(0.16 * sl, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+      nsrc.connect(nf); nf.connect(ng); ng.connect(audio.master);
+      nsrc.start(now, Math.random()); nsrc.stop(now + 0.09);
+    }
+  }
+
+  function toggleSound() {
+    state.soundOn = !state.soundOn;
+    var chip = document.getElementById('soundChip');
+    var txt = document.getElementById('soundTxt');
+    chip.classList.toggle('on', state.soundOn);
+    txt.textContent = state.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+    if (state.soundOn) {
+      var ac = ensureAudio();
+      if (ac && ac.state === 'suspended') ac.resume();
+      if (state.soundOn && !audio.ctx) { state.soundOn = false; chip.classList.remove('on'); txt.textContent = '🔇 소리 지원 안됨'; }
+    }
+  }
+
+  /* =========================================================
+     물리
+     ========================================================= */
+  var G_EFF = 4200; // px/s^2 (720p 기준)
+
+  function windLevels() {
+    var sp = state.speedSmooth, de = state.densitySmooth;
+    var windK = 0.28 + 0.95 * clamp((sp - 280) / 470, -0.12, 1.35);
+    var turbK = 0.42 + 0.95 * clamp(Math.log(1 + de) / Math.log(11), 0, 1.55);
+    return { windK: windK, turbK: turbK };
+  }
+
+  function stepPhysics(dt) {
+    dt = Math.min(dt, 0.05);
+    // 2 substep fixed
+    var sub = dt / 2;
+    for (var s = 0; s < 2; s++) {
+      var lv = windLevels();
+      var windBase = lv.windK;
+      for (var i = 0; i < chimes.length; i++) {
+        var c = chimes[i];
+        var Ls = c.Lcm / U; // 720p 기준 길이로 정규화
+        var aWind = (G_EFF / Ls) * 0.185 * windBase * state.sensitivity;
+        var turb = (0.56 * Math.sin(tSim * c.f1 + c.ph1) + 0.30 * Math.sin(tSim * c.f2 + c.ph2) + 0.14 * Math.sin(tSim * c.f3 + c.ph3)) * (0.25 + 0.75 * Math.min(1, Math.abs(c.theta) / c.limR + 0.3));
+        aWind *= (1 + lv.turbK * turb);
+        // 손바람: 누르는 동안 + 감쇠하는 돌풍
+        var aHand = 0;
+        if (state.handPower > 0.001) {
+          aHand = state.handDir * (G_EFF / Ls) * 0.62 * state.handPower * state.sensitivity;
+        }
+        var acc = -(G_EFF / Ls) * Math.sin(c.theta) - 0.38 * c.omega + (aWind + aHand) * Math.cos(c.theta) * 0.86;
+        c.omega += acc * sub;
+        c.omega *= (1 - 0.05 * sub);
+        c.theta += c.omega * sub;
+        if (c.theta > c.limR) { c.theta = c.limR; if (c.omega > 0) c.omega *= -0.35; }
+        if (c.theta < c.limL) { c.theta = c.limL; if (c.omega < 0) c.omega *= -0.35; }
+        // 반전 피크에서 은은한 울림
+        if (c.strikeCool > 0) c.strikeCool -= sub;
+        if (c.prevOmega * c.omega < 0 && Math.abs(c.theta) > 0.085 && c.strikeCool <= 0) {
+          var pk = Math.abs(c.theta) / 0.92;
+          c.strikeCool = 0.36;
+          doStrike(c, 0.22 + 0.5 * pk, c.px + c.Lcm * Math.sin(c.theta), c.py + c.Lcm * Math.cos(c.theta) - c.len * 0.42, 0.45);
+        }
+        c.prevOmega = c.omega;
+      }
+      // 이웃 추돌: 중심점이 아니라 로드 중심선 여러 높이에서 간격 검사 (교차 방지)
+      for (var j = 0; j < chimes.length - 1; j++) {
+        var a = chimes[j], b = chimes[j + 1];
+        var minLen = Math.min(a.str + a.len, b.str + b.len) * 0.95;
+        var minGap = (a.w + b.w) * 0.5 + 2.5 * U;
+        var bestOv = 0, bestY = 0;
+        for (var kk = 1; kk <= 6; kk++) {
+          var yk = minLen * kk / 6;
+          var xa = a.px + yk * Math.tan(a.theta);
+          var xb = b.px + yk * Math.tan(b.theta);
+          var ov = minGap - Math.abs(xa - xb);
+          if (ov > bestOv) { bestOv = ov; bestY = yk; }
+        }
+        if (bestOv > 0) {
+          var ca = Math.cos(a.theta), cb = Math.cos(b.theta);
+          var dxa = bestY / (ca * ca), dxb = bestY / (cb * cb); // 높이 bestY에서 단위 각도의 수평 이동
+          // 인덱스 순서 = 지지점 왼쪽→오른쪽. a는 왼쪽으로, b는 오른쪽으로 분리
+          var da = -bestOv * 0.7 / Math.max(24 * U, dxa);
+          var db = bestOv * 0.7 / Math.max(24 * U, dxb);
+          a.theta = clamp(a.theta + da, a.limL, a.limR);
+          b.theta = clamp(b.theta + db, b.limL, b.limR);
+          var va = dxa * a.omega, vb = dxb * b.omega;
+          var rel = va - vb; // >0: 서로 다가오는 중
+          if (rel > 10 * U && (a.strikeCool <= 0 || b.strikeCool <= 0)) {
+            // 탄성 교환 (반발 계수 0.82)
+            a.omega = (vb / dxa) * 0.82;
+            b.omega = (va / dxb) * 0.82;
+            var str = clamp(Math.abs(rel) / 300, 0.22, 0.95);
+            var mx = (a.px + bestY * Math.tan(a.theta) + b.px + bestY * Math.tan(b.theta)) * 0.5;
+            var my = (a.py + b.py) * 0.5 + bestY;
+            if (a.strikeCool <= 0) doStrike(a, str, mx, my, 1.0);
+            if (b.strikeCool <= 0) doStrike(b, str * 0.9, mx, my, 0.8);
+            a.strikeCool = 0.16; b.strikeCool = 0.16;
+          }
+        }
+      }
+      tSim += sub;
+    }
+    state.handPower *= Math.exp(-dt * 2.6);
+    if (state.handPower < 0.002) state.handPower = 0;
+    state.handFlash *= Math.exp(-dt * 3.2);
+  }
+
+  function doStrike(c, strength, x, y, vis) {
+    state.strikes++;
+    c.flash = Math.min(1.6, c.flash + strength * (vis || 1));
+    // 스파클
+    var n = 2 + Math.floor(strength * 4);
+    for (var k = 0; k < n; k++) {
+      sparks.push({
+        x: x + (Math.random() - 0.5) * 10 * U, y: y + (Math.random() - 0.5) * 16 * U,
+        vx: (Math.random() - 0.5) * 42 * U, vy: -Math.random() * 34 * U,
+        life: 1, decay: 1.4 + Math.random() * 1.6, r: (0.7 + Math.random() * 1.4) * U,
+        a: strength
+      });
+    }
+    if (state.soundOn) synthStrike(c, strength, Math.random());
+  }
+
+  /* =========================================================
+     렌더링
+     ========================================================= */
+  function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    // 먼지(바람 입자) — 가장 뒤
+    var windK = windLevels().windK;
+    var handV = state.handDir * state.handPower * 900 * U;
+    for (var d = 0; d < dust.length; d++) {
+      var p = dust[d];
+      p.x += (p.vx * (0.5 + windK * 1.3) + handV + Math.sin(tSim * 0.7 + p.ph) * 6 * U) * lastDt;
+      p.y += Math.sin(tSim * p.sp + p.ph) * 7 * U * lastDt;
+      if (p.x > W * 0.905) { p.x = W * 0.095; p.y = H * (0.12 + Math.random() * 0.72); }
+      if (p.x < W * 0.095) { p.x = W * 0.905; p.y = H * (0.12 + Math.random() * 0.72); }
+      var tw = 0.55 + 0.45 * Math.sin(tSim * p.sp * 2 + p.ph);
+      ctx.fillStyle = 'rgba(170, 205, 235,' + (p.a * tw * (0.8 + windK * 0.4)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+    }
+
+    // 손바람 시각 피드백: 좌/우 가장자리에서 부는 옅은 기류
+    if (state.handFlash > 0.02) {
+      var hf = state.handFlash;
+      var dir = state.handDir; // 1: 오른쪽으로 부는 바람(→), -1: 왼쪽
+      var gx = dir >= 0 ? W * 0.09 : W * 0.91;
+      var grd = ctx.createLinearGradient(gx, 0, gx + (dir >= 0 ? 1 : -1) * W * 0.30, 0);
+      grd.addColorStop(0, 'rgba(' + MATS[state.material].acc.join(',') + ',' + (0.22 * hf).toFixed(3) + ')');
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(Math.min(gx, gx + (dir >= 0 ? 1 : -1) * W * 0.30), H * 0.07, W * 0.30, H * 0.86);
+    }
+
+    // 상단 걸이 줄 (처진 와이어)
+    ctx.save();
+    ctx.lineWidth = 1.6 * U;
+    var mid = (rod.x0 + rod.x1) / 2;
+    var rodGrad = ctx.createLinearGradient(rod.x0, 0, rod.x1, 0);
+    rodGrad.addColorStop(0, 'rgba(120,130,140,0.02)');
+    rodGrad.addColorStop(0.18, 'rgba(150,165,180,0.34)');
+    rodGrad.addColorStop(0.5, 'rgba(190,205,220,0.46)');
+    rodGrad.addColorStop(0.82, 'rgba(150,165,180,0.34)');
+    rodGrad.addColorStop(1, 'rgba(120,130,140,0.02)');
+    ctx.strokeStyle = rodGrad;
+    ctx.beginPath();
+    ctx.moveTo(rod.x0, rod.top);
+    ctx.quadraticCurveTo(mid, rod.top + rod.sag * 2, rod.x1, rod.top);
+    ctx.stroke();
+    ctx.restore();
+
+    // 풍경들
+    for (var i = 0; i < chimes.length; i++) drawChime(chimes[i]);
+
+    // 스파크
+    for (var s = sparks.length - 1; s >= 0; s--) {
+      var sp = sparks[s];
+      sp.life -= sp.decay * lastDt;
+      if (sp.life <= 0) { sparks.splice(s, 1); continue; }
+      sp.x += sp.vx * lastDt; sp.y += sp.vy * lastDt;
+      sp.vx *= (1 - 1.2 * lastDt); sp.vy += 16 * U * lastDt;
+      var acc = MATS[state.material].acc;
+      ctx.fillStyle = 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.5 * sp.life * sp.a).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r * (0.5 + sp.life * 0.6), 0, TAU); ctx.fill();
+    }
+
+    drawSparkline();
+  }
+
+  function drawSparkline() {
+    var hist = state.history;
+    if (!hist || hist.length < 3) return;
+    var x1 = W - W * 0.075, x0 = x1 - 150 * U, y = H - H * 0.082 - 44 * U, h = 26 * U;
+    var mn = 1e9, mx = -1e9;
+    for (var i = 0; i < hist.length; i++) { mn = Math.min(mn, hist[i]); mx = Math.max(mx, hist[i]); }
+    if (mx - mn < 25) { mx = mn + 25; }
+    ctx.save();
+    ctx.lineWidth = 1.2 * U;
+    ctx.strokeStyle = state.source === 'noaa' ? 'rgba(150,214,255,0.34)' : 'rgba(255,190,110,0.30)';
+    ctx.beginPath();
+    for (var k = 0; k < hist.length; k++) {
+      var px = x0 + (x1 - x0) * (k / (hist.length - 1));
+      var py = y + h - ((hist[k] - mn) / (mx - mn)) * h;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    // 마지막 점
+    var lx = x1, ly = y + h - ((hist[hist.length - 1] - mn) / (mx - mn)) * h;
+    ctx.fillStyle = state.source === 'noaa' ? 'rgba(190,230,255,0.7)' : 'rgba(255,205,140,0.7)';
+    ctx.beginPath(); ctx.arc(lx, ly, 2.2 * U, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawChime(c) {
+    var mat = MATS[state.material];
+    var fl = Math.min(1, c.flash);
+    var acc = mat.acc;
+    ctx.save();
+    ctx.translate(c.px, c.py);
+    ctx.rotate(c.theta);
+
+    // 실
+    ctx.strokeStyle = 'rgba(190,205,220,' + (0.16 + fl * 0.25).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, 1.05 * U);
+    ctx.beginPath(); ctx.moveTo(0, -2 * U); ctx.lineTo(0, c.str); ctx.stroke();
+    // 고리
+    ctx.fillStyle = 'rgba(180,195,210,0.42)';
+    ctx.beginPath(); ctx.arc(0, 0, 3.2 * U, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.arc(0, 0, 1.4 * U, 0, TAU); ctx.fill();
+
+    var x = -c.w / 2, y = c.str, w = c.w, L = c.len;
+    var glow = 0.58 + fl * 1.15;
+
+    if (state.material === 'glass') {
+      // 유리관: 빛을 머금은 반투명 기둥 + 가장자리 하이라이트 + 아래쪽 등잔빛
+      // 뒤쪽 소프트 글로우
+      var bg = ctx.createRadialGradient(0, c.str + L * 0.62, 0, 0, c.str + L * 0.62, w * 5.2);
+      bg.addColorStop(0, 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.15 * glow).toFixed(3) + ')');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(0, c.str + L * 0.62, w * 5.2, 0, TAU); ctx.fill();
+      ctx.save();
+      ctx.shadowColor = 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.85 * glow).toFixed(3) + ')';
+      ctx.shadowBlur = (18 + 26 * fl) * U;
+      var g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0.0, 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.12 + 0.22 * fl).toFixed(3) + ')');
+      g.addColorStop(0.22, 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.58 + 0.30 * fl).toFixed(3) + ')');
+      g.addColorStop(0.42, 'rgba(238, 250, 255,' + (0.86 + 0.14 * fl).toFixed(3) + ')');
+      g.addColorStop(0.58, 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.46 + 0.30 * fl).toFixed(3) + ')');
+      g.addColorStop(0.78, 'rgba(228, 246, 255,' + (0.72 + 0.24 * fl).toFixed(3) + ')');
+      g.addColorStop(1.0, 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.14 + 0.2 * fl).toFixed(3) + ')');
+      ctx.fillStyle = g;
+      roundRect(ctx, x, y, w, L, w * 0.46); ctx.fill();
+      ctx.restore();
+      // 하단 밝은 유리 절단면 (빛이 뭉치는 곳)
+      ctx.fillStyle = 'rgba(232,248,255,' + (0.70 + 0.28 * fl).toFixed(3) + ')'; 
+      roundRect(ctx, x + w * 0.10, y + L - 4.2 * U, w * 0.80, 4.2 * U, 2.1 * U); ctx.fill();
+      // 위쪽 밝은 입자(빛 응결)
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.36 + 0.4 * fl).toFixed(3) + ')';
+      roundRect(ctx, x + w * 0.30, y + L * 0.12, w * 0.13, L * 0.46, 1.5 * U); ctx.fill();
+      // 상단 캡
+      ctx.fillStyle = 'rgba(170,190,210,0.55)';
+      roundRect(ctx, x + w * 0.10, y - 2 * U, w * 0.80, 4.4 * U, 2 * U); ctx.fill();
+      // 하단 점광
+      var tip = ctx.createRadialGradient(0, y + L + 2 * U, 0, 0, y + L + 2 * U, w * 2.2);
+      tip.addColorStop(0, 'rgba(215,244,255,' + (0.34 * glow).toFixed(3) + ')');
+      tip.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = tip;
+      ctx.beginPath(); ctx.arc(0, y + L + 2 * U, w * 2.2, 0, TAU); ctx.fill();
+    } else if (state.material === 'bronze') {
+      // 청동 종: 넓은 종 실루엣 + 입 벌어진 아가리 + 추
+      var bell = function (c) {
+        c.beginPath();
+        c.moveTo(x + w * 0.26, y);
+        c.bezierCurveTo(x + w * 0.05, y + L * 0.10, x + w * 0.02, y + L * 0.62, x - w * 0.10, y + L * 0.93);
+        c.quadraticCurveTo(x + w * 0.5, y + L * 1.10, x + w * 1.10, y + L * 0.93);
+        c.bezierCurveTo(x + w * 0.98, y + L * 0.62, x + w * 0.95, y + L * 0.10, x + w * 0.74, y);
+        c.quadraticCurveTo(x + w * 0.5, y - w * 0.12, x + w * 0.26, y);
+        c.closePath();
+      };
+      ctx.save();
+      ctx.shadowColor = 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.55 * glow).toFixed(3) + ')';
+      ctx.shadowBlur = (14 + 24 * fl) * U;
+      var gb = ctx.createLinearGradient(x - w * 0.10, 0, x + w * 1.10, 0);
+      gb.addColorStop(0.0, 'rgba(58, 36, 12, 0.96)');
+      gb.addColorStop(0.16, 'rgba(150, 98, 36, 0.98)');
+      gb.addColorStop(0.34, 'rgba(224, 168, 82, 0.98)');
+      gb.addColorStop(0.47, 'rgba(255, 232, 168,' + (0.88 + 0.12 * fl).toFixed(3) + ')');
+      gb.addColorStop(0.62, 'rgba(190, 128, 50, 0.98)');
+      gb.addColorStop(0.84, 'rgba(96, 60, 22, 0.98)');
+      gb.addColorStop(1.0, 'rgba(42, 24, 8, 0.96)');
+      ctx.fillStyle = gb;
+      bell(ctx); ctx.fill();
+      ctx.restore();
+      // 아가리 안쪽(어두운 입)
+      ctx.fillStyle = 'rgba(16, 9, 3, 0.94)';
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.5, y + L * 0.945, w * 0.60, w * 0.105, 0, 0, TAU);
+      ctx.fill();
+      // 종 아가리 금빛 테두리
+      ctx.strokeStyle = 'rgba(255, 214, 128,' + (0.55 + 0.35 * fl).toFixed(3) + ')';
+      ctx.lineWidth = 1.7 * U;
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.5, y + L * 0.945, w * 0.60, w * 0.105, 0, 0, Math.PI);
+      ctx.stroke();
+      // 추
+      ctx.fillStyle = 'rgba(255, 226, 150,' + (0.72 + 0.25 * fl).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x + w * 0.5, y + L * 1.01, w * 0.10, 0, TAU);
+      ctx.fill();
+      // 종 몸통 장식 띠 두 줄
+      ctx.strokeStyle = 'rgba(70, 40, 12, 0.55)';
+      ctx.lineWidth = 1.4 * U;
+      ctx.beginPath(); ctx.moveTo(x + w * 0.18, y + L * 0.30); ctx.quadraticCurveTo(x + w * 0.5, y + L * 0.35, x + w * 0.82, y + L * 0.30); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + w * 0.06, y + L * 0.70); ctx.quadraticCurveTo(x + w * 0.5, y + L * 0.76, x + w * 0.94, y + L * 0.70); ctx.stroke();
+      // 윗 고리
+      ctx.strokeStyle = 'rgba(222, 176, 98, 0.85)';
+      ctx.lineWidth = 2.2 * U;
+      ctx.beginPath(); ctx.arc(x + w * 0.5, y - w * 0.16, w * 0.12, 0, TAU); ctx.stroke();
+      // 때리면 종 위에 번지는 빛
+      if (fl > 0.02) {
+        var hb = ctx.createRadialGradient(x + w * 0.5, y + L * 0.55, 0, x + w * 0.5, y + L * 0.55, w * 1.4);
+        hb.addColorStop(0, 'rgba(255, 244, 205,' + (0.42 * fl).toFixed(3) + ')');
+        hb.addColorStop(1, 'rgba(255, 200, 100, 0)');
+        ctx.fillStyle = hb;
+        ctx.beginPath(); ctx.arc(x + w * 0.5, y + L * 0.55, w * 1.4, 0, TAU); ctx.fill();
+      }
+    } else {
+      // 대나무 관: 마디와 기울어진 절단면
+      ctx.save();
+      ctx.shadowColor = 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.45 * glow).toFixed(3) + ')';
+      ctx.shadowBlur = (10 + 20 * fl) * U;
+      var gz = ctx.createLinearGradient(x, 0, x + w, 0);
+      gz.addColorStop(0.0, 'rgba(52, 70, 36, 0.95)');
+      gz.addColorStop(0.26, 'rgba(138, 176, 96, 0.98)');
+      gz.addColorStop(0.46, 'rgba(214, 236, 164,' + (0.86 + 0.14 * fl).toFixed(3) + ')');
+      gz.addColorStop(0.7, 'rgba(126, 160, 82, 0.98)');
+      gz.addColorStop(1.0, 'rgba(48, 64, 32, 0.95)');
+      ctx.fillStyle = gz;
+      roundRect(ctx, x, y, w, L, w * 0.2); ctx.fill();
+      ctx.restore();
+      // 마디
+      var ny = y + L * c.node;
+      ctx.fillStyle = 'rgba(30, 42, 20, 0.75)';
+      ctx.fillRect(x - 1.5 * U, ny - 1.4 * U, w + 3 * U, 2.8 * U);
+      ctx.fillStyle = 'rgba(220, 240, 176, 0.5)';
+      ctx.fillRect(x, ny - 3.4 * U, w, 1.4 * U);
+      // 입구 타원
+      ctx.fillStyle = 'rgba(12, 18, 8, 0.92)';
+      ctx.beginPath(); ctx.ellipse(x + w * 0.5, y + L - 1 * U, w * 0.5, w * 0.17, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(206, 232, 160,' + (0.46 + 0.4 * fl).toFixed(3) + ')';
+      ctx.lineWidth = 1.6 * U;
+      ctx.beginPath(); ctx.ellipse(x + w * 0.5, y + L - 1 * U, w * 0.5, w * 0.17, 0, 0, TAU); ctx.stroke();
+      // 상단 노끈
+      ctx.fillStyle = 'rgba(200, 210, 190, 0.55)';
+      roundRect(ctx, x, y - 3 * U, w, 4 * U, 1.5 * U); ctx.fill();
+    }
+
+    // 타격 글로우 헤일로
+    if (fl > 0.03) {
+      var hg = ctx.createRadialGradient(0, c.str + c.len * 0.45, 0, 0, c.str + c.len * 0.45, c.w * 5.5 + 34 * U * fl);
+      hg.addColorStop(0, 'rgba(' + acc[0] + ',' + acc[1] + ',' + acc[2] + ',' + (0.30 * fl).toFixed(3) + ')');
+      hg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(0, c.str + c.len * 0.45, c.w * 5.5 + 34 * U * fl, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* =========================================================
+     UI / 입력
+     ========================================================= */
+  var uiBar = document.getElementById('uiBar');
+  var hideTimer = null;
+  function showUI() {
+    uiBar.classList.remove('hide');
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { uiBar.classList.add('hide'); }, 3500);
+  }
+
+  function updateMetaUI() {
+    document.getElementById('metaWind').textContent =
+      state.speed.toFixed(0) + ' km/s · ' + state.density.toFixed(2) + ' p/cm³';
+    var tag = document.getElementById('metaTag');
+    if (state.source === 'noaa') { tag.textContent = 'LIVE · ' + (state.noaaSource || 'DSCOVR'); tag.className = 'tag'; }
+    else if (state.source === 'sim') { tag.textContent = 'SIM (오프라인 폴백)'; tag.className = 'tag sim'; }
+    else { tag.textContent = '연결 중…'; tag.className = 'tag'; }
+  }
+  function updateSensUI() {
+    document.getElementById('sensTxt').textContent = state.sensitivity.toFixed(1) + '×';
+  }
+  function updateMatUI() {
+    var chips = document.querySelectorAll('.chip.mat');
+    for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('active', chips[i].getAttribute('data-m') === state.material);
+  }
+
+  function setMaterial(m) {
+    if (!MATS[m] || m === state.material) return;
+    state.material = m;
+    buildChimes(true);
+    updateMatUI();
+  }
+
+  function handBlow(dir) {
+    state.handDir = dir;
+    state.handPower = Math.min(1.6, state.handPower + 0.85);
+    state.handFlash = 1;
+    // 직접 각운동량 임펄스
+    for (var i = 0; i < chimes.length; i++) {
+      var c = chimes[i];
+      var Ls = c.Lcm / U;
+      var imp = dir * (2.0 / Math.sqrt(Ls / 260)) * state.sensitivity * (0.75 + Math.random() * 0.5);
+      c.omega = clamp(c.omega + imp, -3.6, 3.6);
+    }
+  }
+
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' ', 'Spacebar'].indexOf(k) >= 0) e.preventDefault();
+    showUI();
+    if (k === 'ArrowRight') handBlow(1);
+    else if (k === 'ArrowLeft') handBlow(-1);
+    else if (k === 'ArrowUp') { state.sensitivity = clamp(state.sensitivity + 0.2, 0.2, 3.0); updateSensUI(); }
+    else if (k === 'ArrowDown') { state.sensitivity = clamp(state.sensitivity - 0.2, 0.2, 3.0); updateSensUI(); }
+    else if (k === '1') setMaterial('glass');
+    else if (k === '2') setMaterial('bronze');
+    else if (k === '3') setMaterial('bamboo');
+    else if (k === 'm' || k === 'M') toggleSound();
+  });
+  window.addEventListener('keyup', function (e) {
+    if ((e.key === 'ArrowLeft' && state.handDir === -1) || (e.key === 'ArrowRight' && state.handDir === 1)) state.handDir = 0;
+  });
+  window.addEventListener('resize', function () { layout(); });
+
+  /* =========================================================
+     메인 루프
+     ========================================================= */
+  var lastDt = 1 / 60;
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(0.05, (ts - lastTs) / 1000) || 0.016;
+    lastDt = dt;
+    lastTs = ts;
+
+    updateSimWind(dt);
+    // 스무딩
+    state.speedSmooth = lerp(state.speedSmooth, state.speed, 1 - Math.exp(-dt * 1.5));
+    state.densitySmooth = lerp(state.densitySmooth, state.density, 1 - Math.exp(-dt * 1.5));
+    if (state.source === 'sim' && Math.floor(tSim * 2) !== Math.floor((tSim - dt) * 2)) updateMetaUI();
+
+    stepPhysics(dt);
+    // flash 감쇠
+    for (var i = 0; i < chimes.length; i++) chimes[i].flash *= Math.exp(-dt * 2.4);
+    // 바람 소리 게인
+    if (audio.windGain && audio.ctx) {
+      var lv = windLevels();
+      var target = state.soundOn ? clamp(0.035 + 0.085 * lv.windK + 0.06 * state.handPower, 0, 0.22) : 0;
+      audio.windGain.gain.value = lerp(audio.windGain.gain.value, target, 1 - Math.exp(-dt * 3));
+      audio.windFilter.frequency.value = 380 + 340 * lv.windK + 240 * state.handPower;
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- boot ---------------- */
+  layout();
+  updateMetaUI(); updateSensUI(); updateMatUI();
+  showUI();
+  // 1~2초 후 살짝 흔들리는 초기 상태
+  for (var q = 0; q < 90; q++) stepPhysics(1 / 60);
+  loadNoaa();
+  requestAnimationFrame(frame);
+
+  /* ---------------- test hooks ---------------- */
+  window.__solarChime = function () {
+    return {
+      source: state.source, fetchState: state.fetchState, lastFetchOk: state.lastFetchOk,
+      speed: +state.speed.toFixed(1), density: +state.density.toFixed(2),
+      sensitivity: +state.sensitivity.toFixed(2), material: state.material,
+      soundOn: state.soundOn, audioState: audio.ctx ? audio.ctx.state : 'none',
+      strikes: state.strikes, handDir: state.handDir, handPower: +state.handPower.toFixed(2),
+      angles: chimes.map(function (c) { return +c.theta.toFixed(3); }),
+      omegas: chimes.map(function (c) { return +c.omega.toFixed(2); }),
+      chimeCount: chimes.length, sparks: sparks.length,
+      historyLen: state.history.length, fetchError: state.fetchError || null,
+      minGap: (function () {
+        var mg = 1e9;
+        for (var j = 0; j < chimes.length - 1; j++) {
+          var a = chimes[j], b = chimes[j + 1];
+          var minLen = Math.min(a.str + a.len, b.str + b.len) * 0.95;
+          var gap = (a.w + b.w) * 0.5 + 2.5 * U;
+          for (var kk = 1; kk <= 6; kk++) {
+            var yk = minLen * kk / 6;
+            var d = Math.abs(a.px + yk * Math.tan(a.theta) - (b.px + yk * Math.tan(b.theta))) - gap;
+            if (d < mg) mg = d;
+          }
+        }
+        return +mg.toFixed(1);
+      })()
+    };
+  };
+})();
+</script>
+</body>
+</html>

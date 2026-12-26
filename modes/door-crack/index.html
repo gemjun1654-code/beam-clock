@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚪 문틈 너머 — Door Crack</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: #000000; color: #f0e2cc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #000000; }
+
+  .caption {
+    position: fixed; left: 8.4%; bottom: 12.6%; z-index: 4; pointer-events: none; max-width: 44vw;
+    color: rgba(255, 222, 178, 0.60); text-shadow: 0 0 16px rgba(255, 190, 110, 0.22);
+    transition: color .8s ease;
+  }
+  .cap-en { font: 700 clamp(9px, 0.7vw, 12px)/1.3 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.32em; opacity: .80; white-space: nowrap; }
+  .cap-time { margin-top: 3px; font: 400 clamp(26px, 3.0vw, 50px)/1.02 Georgia, "Times New Roman", "Noto Serif CJK KR", serif; letter-spacing: 0.03em; color: rgba(255, 238, 214, 0.84); white-space: nowrap; }
+  .cap-time small { font: 600 clamp(9px, 0.64vw, 11px)/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.16em; margin-left: 12px; opacity: .52; }
+  .cap-meta { margin-top: 5px; font: 600 clamp(8px, 0.6vw, 10.5px)/1.45 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.13em; opacity: .60; white-space: nowrap; }
+
+  .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: center;
+    padding: 0 16px clamp(42px, 6.4vh, 74px);
+    pointer-events: none; opacity: 1; transition: opacity 1.1s ease;
+  }
+  .ui-bar.hide { opacity: 0; }
+  .chips {
+    pointer-events: auto; display: flex; align-items: center; gap: clamp(5px, 0.6vw, 10px);
+    padding: clamp(5px, 0.75vh, 9px) clamp(11px, 1.1vw, 18px); border-radius: 999px;
+    background: rgba(12, 9, 6, 0.42); border: 1px solid rgba(255, 214, 160, 0.13);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .ui-bar.hide .chips { pointer-events: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px; cursor: pointer;
+    font-size: clamp(10px, 0.80vw, 13px); font-weight: 600;
+    color: rgba(243, 230, 210, 0.40); white-space: nowrap; transition: color 0.4s ease;
+  }
+  .chip i {
+    font-style: normal; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.7em; font-weight: 700; border: 1px solid rgba(243, 230, 210, 0.24); border-radius: 4px;
+    padding: 1px 4px; opacity: 0.68; transition: border-color .4s ease, opacity .4s ease, color .4s ease;
+  }
+  .chip.active { color: rgba(255, 224, 172, 0.96); }
+  .chip.active i { border-color: rgba(255, 210, 140, 0.85); color: rgba(255, 224, 172, 0.95); opacity: 1; }
+  .chip.sound.on { color: rgba(255, 228, 180, 0.95); }
+  .chip.sound.on i { border-color: rgba(255, 200, 120, 0.85); opacity: 1; }
+  .sep { width: 1px; height: 14px; background: rgba(255, 214, 160, 0.16); margin: 0 3px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="caption" id="cap">
+  <div class="cap-en" id="capEn">JAZZ BAR · 재즈바</div>
+  <div class="cap-time"><span id="capTime">0°</span><small>OPEN</small></div>
+  <div class="cap-meta" id="capMeta">DOOR AJAR · KNOCK WITH OK</div>
+</div>
+
+<div class="ui-bar" id="uiBar">
+  <div class="chips" id="chips">
+    <span class="chip k"><i>OK</i>노크</span>
+    <span class="chip k"><i>↑↓</i>문</span>
+    <span class="sep"></span>
+    <span class="chip room active" data-room="0"><i>1</i>재즈바</span>
+    <span class="chip room" data-room="1"><i>2</i>눈 오는 마을</span>
+    <span class="chip room" data-room="2"><i>3</i>실험실</span>
+    <span class="sep"></span>
+    <span class="chip sound" id="soundChip"><i>M</i><span id="soundTxt">소리 OFF</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     문틈 너머 (Door Crack)
+     깜깜한 벽에 세로 문틈 빛줄기만 보이다가, 가끔 발 그림자가 지나가고,
+     노크하면 문이 살짝 열리며 원근 사다리꼴 빛이 쏟아진다.
+     ========================================================= */
+
+  const cv = document.getElementById('stage');
+  const ctx = cv.getContext('2d');
+  const beam = document.createElement('canvas');
+  const bctx = beam.getContext('2d');
+  const glow = document.createElement('canvas');
+  const gctx = glow.getContext('2d');
+
+  const RAD = Math.PI / 180;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+  let W = 0, H = 0, S = 1, DPR = 1;
+  function resize() {
+    W = Math.max(320, window.innerWidth); H = Math.max(240, window.innerHeight);
+    DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    for (const c of [cv, beam]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S = Math.min(W / 1280, H / 720);
+    glow.width = Math.max(8, Math.round(W / 6)); glow.height = Math.max(8, Math.round(H / 6));
+  }
+  window.addEventListener('resize', resize);
+
+  /* ---------------- 방 3종 ---------------- */
+  const ROOMS = [
+    { id: 'jazz', ko: '재즈바',       en: 'JAZZ BAR',      amb: 'jazz', col: [255, 168, 88],  dim: [126, 56, 22], caption: 'rgba(255, 222, 178, 0.60)' },
+    { id: 'snow', ko: '눈 오는 마을', en: 'SNOWY VILLAGE', amb: 'snow', col: [158, 200, 255], dim: [60, 90, 140], caption: 'rgba(200, 222, 255, 0.62)' },
+    { id: 'lab',  ko: '실험실',       en: 'LABORATORY',    amb: 'lab',  col: [150, 236, 242], dim: [50, 110, 120], caption: 'rgba(196, 240, 242, 0.62)' },
+  ];
+
+  /* ---------------- 상태 ---------------- */
+  const st = {
+    room: 0, pending: -1,
+    open: 0, openT: 0, vel: 0,
+    fade: 1, fadeDir: 0,
+    rattle: 0, knockAt: -1e9, knocks: 0,
+    soundOn: false,
+  };
+  let autoOpenAt = 0;
+  const passers = [];
+  let nextPassAt = 0;
+
+  /* ---------------- 기하 ---------------- */
+  const G = { xL: 0, xR: 0, yT: 0, yB: 0, xFree: 0, yTf: 0, yBf: 0 };
+  const MAX_TH = 78 * RAD;
+  function computeGeom(now) {
+    const xL = 0.295 * W, xR = 0.475 * W, yT = 0.14 * H, yB = 0.865 * H;
+    const cy = (yT + yB) / 2, hh = (yB - yT) / 2;
+    const o = clamp(st.open, 0, 1);
+    const th = o * MAX_TH;
+    const sinO = Math.sin(th), cosO = Math.cos(th);
+    const Wd = xR - xL;
+    const jig = Math.sin(now * 0.052) * st.rattle * 3.0 * S;
+    const xRJ = xR + jig * 0.3;
+    let xFree = xL + Wd * cosO + jig;
+    const minGap = 2.9 * S;
+    if (xRJ - xFree < minGap) xFree = xRJ - minGap;
+    const shr = 1 - 0.16 * sinO;
+    G.xL = xL; G.xR = xRJ; G.yT = yT; G.yB = yB;
+    G.xFree = xFree;
+    G.yTf = cy - hh * shr;
+    G.yBf = cy + hh * shr;
+  }
+
+  /* ---------------- 방 내부 장면 ---------------- */
+  function roomJazz(c, x0, y0, x1, y1, now) {
+    const w = x1 - x0, h = y1 - y0, t = now / 1000;
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, 'rgb(255,198,130)');
+    g.addColorStop(0.45, 'rgb(236,146,74)');
+    g.addColorStop(0.72, 'rgb(150,72,28)');
+    g.addColorStop(1, 'rgb(70,28,10)');
+    c.fillStyle = g; c.fillRect(x0, y0, w, h);
+
+    // 술병 선반 3단
+    for (let r = 0; r < 3; r++) {
+      const sy = y0 + h * (0.285 + r * 0.13);
+      c.fillStyle = 'rgba(62,24,8,0.85)'; c.fillRect(x0, sy, w, h * 0.018);
+      for (let i = 0; i < 16; i++) {
+        const bx = x0 + w * (0.06 + i * 0.058) + ((r * 37 + i * 13) % 7) * 0.4;
+        const bwid = w * 0.022, bhei = h * (0.052 + ((i * 7 + r * 3) % 5) * 0.009);
+        c.fillStyle = 'rgba(58,22,6,0.92)';
+        c.beginPath(); c.roundRect(bx - bwid / 2, sy - bhei, bwid, bhei, bwid * 0.3); c.fill();
+        const tw = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 0.9 + i * 1.7 + r), 2);
+        c.fillStyle = 'rgba(255,236,196,' + (0.5 * tw).toFixed(3) + ')';
+        c.fillRect(bx - bwid * 0.25, sy - bhei * 0.86, bwid * 0.22, bhei * 0.55);
+      }
+    }
+
+    // 네온 사인
+    c.save();
+    c.font = '700 ' + Math.round(h * 0.115) + 'px Georgia, "Liberation Serif", "Times New Roman", serif';
+    c.textAlign = 'center';
+    c.fillStyle = 'rgba(255,88,72,0.92)';
+    c.shadowColor = 'rgba(255,60,60,0.9)'; c.shadowBlur = 16 * S;
+    c.fillText('JAZZ', x0 + w * 0.5, y0 + h * 0.185);
+    c.restore();
+
+    // 펜던트 램프 3개
+    for (const px of [0.26, 0.5, 0.74]) {
+      const lx = x0 + w * px, ly = y0 + h * 0.30;
+      c.strokeStyle = 'rgba(40,14,4,0.9)'; c.lineWidth = Math.max(1, 1.2 * S);
+      c.beginPath(); c.moveTo(lx, y0); c.lineTo(lx, ly - h * 0.03); c.stroke();
+      c.fillStyle = 'rgba(40,14,4,0.95)';
+      c.beginPath(); c.moveTo(lx - w * 0.055, ly); c.lineTo(lx + w * 0.055, ly); c.lineTo(lx + w * 0.022, ly - h * 0.035); c.lineTo(lx - w * 0.022, ly - h * 0.035); c.closePath(); c.fill();
+      const fl = 0.85 + 0.15 * Math.sin(t * 7 + px * 20);
+      const rg = c.createRadialGradient(lx, ly, 0, lx, ly, h * 0.085);
+      rg.addColorStop(0, 'rgba(255,244,214,' + (0.95 * fl).toFixed(3) + ')');
+      rg.addColorStop(0.25, 'rgba(255,206,130,' + (0.6 * fl).toFixed(3) + ')');
+      rg.addColorStop(1, 'rgba(255,170,80,0)');
+      c.fillStyle = rg; c.beginPath(); c.arc(lx, ly, h * 0.085, 0, 6.2832); c.fill();
+    }
+
+    // 바 카운터
+    const cyBar = y0 + h * 0.70;
+    c.fillStyle = 'rgb(78,30,10)'; c.fillRect(x0, cyBar, w, y1 - cyBar);
+    c.fillStyle = 'rgba(255,206,140,0.85)'; c.fillRect(x0, cyBar, w, Math.max(2, h * 0.012));
+    // 바텐더 실루엣
+    const bx = x0 + w * 0.36, by = cyBar;
+    c.fillStyle = 'rgba(36,12,4,0.92)';
+    c.beginPath(); c.arc(bx, by - h * 0.115, h * 0.038, 0, 6.2832); c.fill();
+    c.beginPath(); c.roundRect(bx - h * 0.07, by - h * 0.08, h * 0.14, h * 0.09, h * 0.03); c.fill();
+    // 잔 반짝임
+    for (let i = 0; i < 5; i++) {
+      const gx = x0 + w * (0.14 + i * 0.19);
+      c.fillStyle = 'rgba(255,230,180,' + (0.5 + 0.3 * Math.sin(t + i)).toFixed(3) + ')';
+      c.fillRect(gx, cyBar - h * 0.028, w * 0.016, h * 0.024);
+    }
+    // 따뜻한 연기
+    const hz = c.createRadialGradient(x0 + w * 0.5, y0 + h * 0.34, 0, x0 + w * 0.5, y0 + h * 0.34, h * 0.62);
+    hz.addColorStop(0, 'rgba(255,220,160,0.16)'); hz.addColorStop(1, 'rgba(255,170,90,0)');
+    c.fillStyle = hz; c.fillRect(x0, y0, w, h);
+  }
+
+  function roomSnow(c, x0, y0, x1, y1, now) {
+    const w = x1 - x0, h = y1 - y0, t = now / 1000;
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, 'rgb(36,58,110)');
+    g.addColorStop(0.55, 'rgb(88,126,190)');
+    g.addColorStop(0.72, 'rgb(150,185,236)');
+    g.addColorStop(1, 'rgb(58,86,140)');
+    c.fillStyle = g; c.fillRect(x0, y0, w, h);
+    // 달
+    const mx = x0 + w * 0.72, my = y0 + h * 0.15;
+    const mg = c.createRadialGradient(mx, my, 0, mx, my, h * 0.22);
+    mg.addColorStop(0, 'rgba(235,244,255,0.95)'); mg.addColorStop(0.18, 'rgba(200,222,255,0.55)'); mg.addColorStop(1, 'rgba(150,190,255,0)');
+    c.fillStyle = mg; c.beginPath(); c.arc(mx, my, h * 0.22, 0, 6.2832); c.fill();
+    // 먼 언덕
+    c.fillStyle = 'rgb(170,200,240)';
+    c.beginPath(); c.moveTo(x0, y0 + h * 0.66);
+    c.quadraticCurveTo(x0 + w * 0.3, y0 + h * 0.56, x0 + w * 0.62, y0 + h * 0.66);
+    c.quadraticCurveTo(x0 + w * 0.82, y0 + h * 0.72, x1, y0 + h * 0.64);
+    c.lineTo(x1, y1); c.lineTo(x0, y1); c.closePath(); c.fill();
+    // 눈 덮인 땅
+    c.fillStyle = 'rgb(196,218,246)'; c.fillRect(x0, y0 + h * 0.74, w, h * 0.26);
+    c.fillStyle = 'rgba(120,150,200,0.5)'; c.fillRect(x0, y0 + h * 0.87, w, h * 0.13);
+    // 오두막들
+    const houses = [[0.06, 0.74, 0.26, 0.13], [0.46, 0.70, 0.22, 0.17], [0.76, 0.73, 0.22, 0.14]];
+    for (const hs of houses) {
+      const bx = x0 + w * hs[0], by = y0 + h * hs[1], bwd = w * hs[2], bht = h * hs[3];
+      c.fillStyle = 'rgb(26,38,68)';
+      c.fillRect(bx, by - bht, bwd, bht);
+      c.beginPath(); c.moveTo(bx - bwd * 0.08, by - bht); c.lineTo(bx + bwd * 0.5, by - bht - bwd * 0.42); c.lineTo(bx + bwd * 1.08, by - bht); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(225,238,255,0.85)'; c.lineWidth = Math.max(1.5, h * 0.012); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(bx - bwd * 0.06, by - bht - bwd * 0.015); c.lineTo(bx + bwd * 0.5, by - bht - bwd * 0.42); c.lineTo(bx + bwd * 1.06, by - bht - bwd * 0.015); c.stroke();
+      c.fillStyle = 'rgb(255,206,120)';
+      c.fillRect(bx + bwd * 0.16, by - bht * 0.74, bwd * 0.2, bht * 0.27);
+      c.fillRect(bx + bwd * 0.62, by - bht * 0.74, bwd * 0.2, bht * 0.27);
+      c.fillStyle = 'rgba(255,190,90,0.22)';
+      c.beginPath(); c.arc(bx + bwd * 0.26, by - bht * 0.6, bwd * 0.26, 0, 6.2832); c.fill();
+    }
+    // 가로등
+    const lx = x0 + w * 0.36, ly = y0 + h * 0.50;
+    c.strokeStyle = 'rgb(20,28,50)'; c.lineWidth = Math.max(2, h * 0.012);
+    c.beginPath(); c.moveTo(lx, y0 + h * 0.74); c.lineTo(lx, ly); c.stroke();
+    const lg = c.createRadialGradient(lx, ly, 0, lx, ly, h * 0.12);
+    lg.addColorStop(0, 'rgba(255,232,180,0.98)'); lg.addColorStop(0.22, 'rgba(255,206,130,0.5)'); lg.addColorStop(1, 'rgba(255,190,110,0)');
+    c.fillStyle = lg; c.beginPath(); c.arc(lx, ly, h * 0.12, 0, 6.2832); c.fill();
+    // 눈송이
+    for (let i = 0; i < 64; i++) {
+      const sp = 0.05 + ((i * 29) % 40) / 40 * 0.10;
+      const fx = x0 + (((i * 97 + t * sp * 90 + Math.sin(t * 0.7 + i) * 16) % w) + w) % w;
+      const fy = y0 + ((i * 53 + t * sp * h * 2.2) % h);
+      const fr = (0.7 + ((i * 13) % 10) / 10 * 1.4) * S;
+      c.fillStyle = 'rgba(240,248,255,' + (0.45 + 0.45 * Math.sin(i * 1.3 + t)).toFixed(3) + ')';
+      c.beginPath(); c.arc(fx, fy, fr, 0, 6.2832); c.fill();
+    }
+  }
+
+  function roomLab(c, x0, y0, x1, y1, now) {
+    const w = x1 - x0, h = y1 - y0, t = now / 1000;
+    const flick = 0.92 + 0.08 * Math.sin(t * 41) - (Math.sin(t * 0.9) > 0.985 ? 0.22 : 0);
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, 'rgb(' + Math.round(190 * flick) + ',' + Math.round(238 * flick) + ',' + Math.round(244 * flick) + ')');
+    g.addColorStop(0.4, 'rgb(' + Math.round(96 * flick) + ',' + Math.round(168 * flick) + ',' + Math.round(180 * flick) + ')');
+    g.addColorStop(0.75, 'rgb(30,78,92)');
+    g.addColorStop(1, 'rgb(14,40,52)');
+    c.fillStyle = g; c.fillRect(x0, y0, w, h);
+    // 천장 형광등
+    for (const bar of [[0.08, 0.05, 0.38], [0.54, 0.05, 0.38]]) {
+      c.fillStyle = 'rgba(235,255,250,' + (0.95 * flick).toFixed(3) + ')';
+      c.fillRect(x0 + w * bar[0], y0 + h * bar[1], w * bar[2], h * 0.022);
+    }
+    // 장비 랙 실루엣
+    c.fillStyle = 'rgba(8,26,34,0.92)';
+    c.fillRect(x0 + w * 0.02, y0 + h * 0.30, w * 0.20, h * 0.6);
+    c.fillRect(x0 + w * 0.80, y0 + h * 0.36, w * 0.17, h * 0.54);
+    // LED
+    for (let i = 0; i < 14; i++) {
+      const left = i < 7;
+      const lx = left ? x0 + w * (0.055 + (i % 3) * 0.05) : x0 + w * (0.83 + (i % 3) * 0.045);
+      const ly = y0 + h * (0.34 + Math.floor(i / 3) * 0.055 + (left ? 0 : 0.06));
+      const on = Math.sin(t * (1.5 + i * 0.37) + i * 2.1) > 0.2;
+      c.fillStyle = i % 3 === 0 ? (on ? 'rgba(255,90,80,0.95)' : 'rgba(80,30,28,0.5)') : (on ? 'rgba(120,255,170,0.9)' : 'rgba(30,80,50,0.4)');
+      c.beginPath(); c.arc(lx, ly, Math.max(1.2, 1.6 * S), 0, 6.2832); c.fill();
+    }
+    // 오실로스코프 모니터
+    const mx0 = x0 + w * 0.28, mx1 = x0 + w * 0.74, my0 = y0 + h * 0.34, my1 = y0 + h * 0.58;
+    c.fillStyle = 'rgba(6,20,26,0.95)'; c.fillRect(mx0, my0, mx1 - mx0, my1 - my0);
+    c.strokeStyle = 'rgba(120,240,240,0.9)'; c.lineWidth = Math.max(1.4, h * 0.010);
+    c.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const px = mx0 + (mx1 - mx0) * i / 40;
+      const py = (my0 + my1) / 2 + Math.sin(i * 0.55 + t * 4) * h * 0.045 + Math.sin(i * 1.7 - t * 2.3) * h * 0.02;
+      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    c.stroke();
+    // 막대 그래프 모니터
+    const sx0 = x0 + w * 0.30, sx1 = x0 + w * 0.72, sy0 = y0 + h * 0.62, sy1 = y0 + h * 0.72;
+    c.fillStyle = 'rgba(6,20,26,0.9)'; c.fillRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+    for (let i = 0; i < 12; i++) {
+      const bh = (0.2 + 0.8 * Math.abs(Math.sin(t * 1.3 + i * 0.9))) * (sy1 - sy0 - 4);
+      c.fillStyle = 'rgba(120,240,220,0.85)';
+      c.fillRect(sx0 + 3 + i * ((sx1 - sx0 - 6) / 12), sy1 - 2 - bh, (sx1 - sx0 - 6) / 12 * 0.6, bh);
+    }
+    // 작업대
+    c.fillStyle = 'rgba(10,32,42,0.95)'; c.fillRect(x0, y0 + h * 0.76, w, h * 0.24);
+    c.fillStyle = 'rgba(150,230,236,0.5)'; c.fillRect(x0, y0 + h * 0.76, w, Math.max(1.5, h * 0.008));
+    // 플라스크
+    for (const fx of [0.30, 0.40, 0.62]) {
+      const bx = x0 + w * fx, by = y0 + h * 0.76;
+      c.fillStyle = 'rgba(190,245,248,0.75)';
+      c.beginPath();
+      c.moveTo(bx - w * 0.03, by - h * 0.02); c.lineTo(bx + w * 0.03, by - h * 0.02);
+      c.lineTo(bx + w * 0.01, by - h * 0.065); c.lineTo(bx + w * 0.01, by - h * 0.10);
+      c.lineTo(bx - w * 0.01, by - h * 0.10); c.lineTo(bx - w * 0.01, by - h * 0.065); c.closePath(); c.fill();
+    }
+  }
+
+  function drawRoom(c, R, x0, y0, x1, y1, now) {
+    if (R.amb === 'jazz') roomJazz(c, x0, y0, x1, y1, now);
+    else if (R.amb === 'snow') roomSnow(c, x0, y0, x1, y1, now);
+    else roomLab(c, x0, y0, x1, y1, now);
+  }
+
+  /* ---------------- 지나가는 발 그림자 ---------------- */
+  function drawSilhouette(c, x, baseY, h, ph) {
+    const headR = h * 0.080;
+    const headY = baseY - h + headR;
+    c.beginPath(); c.arc(x, headY, headR, 0, 6.2832); c.fill();
+    const shoulderY = headY + headR * 1.30, hipY = baseY - h * 0.47;
+    c.beginPath();
+    c.moveTo(x - h * 0.085, shoulderY);
+    c.quadraticCurveTo(x, shoulderY - h * 0.035, x + h * 0.085, shoulderY);
+    c.lineTo(x + h * 0.060, hipY); c.lineTo(x - h * 0.060, hipY); c.closePath(); c.fill();
+    // legs
+    c.lineCap = 'round';
+    c.lineWidth = h * 0.068;
+    for (const s of [-1, 1]) {
+      const sw = Math.sin(ph + (s > 0 ? 0 : Math.PI));
+      const lift = Math.max(0, Math.cos(ph + (s > 0 ? 0 : Math.PI)));
+      const hipX = x + s * h * 0.028;
+      const footX = x + sw * h * 0.155;
+      const footY = baseY - lift * h * 0.075;
+      const kneeX = (hipX + footX) / 2 + h * 0.045 * (sw > 0 ? 1 : -0.4);
+      const kneeY = (hipY + footY) / 2;
+      c.beginPath(); c.moveTo(hipX, hipY); c.lineTo(kneeX, kneeY); c.lineTo(footX, footY); c.stroke();
+    }
+    // arms
+    c.lineWidth = h * 0.046;
+    for (const s of [-1, 1]) {
+      const sw = -Math.sin(ph + (s > 0 ? 0 : Math.PI)) * 0.6;
+      const shX = x + s * h * 0.078, shY = shoulderY + h * 0.025;
+      const elX = shX + s * h * 0.02 + sw * h * 0.05, elY = shY + h * 0.16;
+      const haX = elX + sw * h * 0.09, haY = elY + h * 0.11;
+      c.beginPath(); c.moveTo(shX, shY); c.lineTo(elX, elY); c.lineTo(haX, haY); c.stroke();
+    }
+  }
+
+  function spawnPasser(now) {
+    if (passers.length >= 2) { nextPassAt = now + 1200; return; }
+    passers.push({
+      t0: now + 60, dur: 1500 + Math.random() * 950,
+      dir: Math.random() < 0.5 ? 1 : -1,
+      hs: 0.66 + Math.random() * 0.14,
+      stride: 1.0 + Math.random() * 0.4,
+      bob: Math.random() * 6
+    });
+    nextPassAt = now + 3600 + Math.random() * 5200;
+  }
+
+  /* ---------------- 빛층 렌더 ---------------- */
+  function buildBeam(now) {
+    bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    bctx.globalAlpha = 1; bctx.filter = 'none'; bctx.globalCompositeOperation = 'source-over';
+    bctx.clearRect(0, 0, W, H);
+    const R = ROOMS[st.room];
+    const o = clamp(st.open, 0, 1);
+
+    // 1) 문틈 사다리꼴 안쪽 방 장면
+    bctx.save();
+    bctx.beginPath();
+    bctx.moveTo(G.xFree, G.yTf); bctx.lineTo(G.xR, G.yT); bctx.lineTo(G.xR, G.yB); bctx.lineTo(G.xFree, G.yBf); bctx.closePath();
+    bctx.clip();
+    drawRoom(bctx, R, G.xL, G.yT, G.xR, G.yB, now);
+    // 개구부 밝기 보정 (문틈이 좁을수록 더 눈부시게)
+    bctx.fillStyle = 'rgba(255,250,240,' + (0.16 * (1 - o)).toFixed(3) + ')';
+    bctx.fillRect(G.xL, G.yT, G.xR - G.xL, G.yB - G.yT);
+    bctx.restore();
+
+    // 2) 오른쪽으로 쏟아지는 빛 사다리꼴
+    if (o > 0.004) {
+      const r = R.col[0], gg = R.col[1], b = R.col[2];
+      const layers = [[1.0, 0.15], [0.62, 0.17], [0.32, 0.23]];
+      for (const ly of layers) {
+        const wl = (0.05 + 0.26 * o) * W * ly[0], ext = (0.010 + 0.030 * o) * H * ly[0];
+        const gr = bctx.createLinearGradient(G.xR, 0, G.xR + wl, 0);
+        gr.addColorStop(0, 'rgba(' + r + ',' + gg + ',' + b + ',' + (ly[1] * o).toFixed(3) + ')');
+        gr.addColorStop(0.5, 'rgba(' + r + ',' + gg + ',' + b + ',' + (ly[1] * o * 0.45).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(' + r + ',' + gg + ',' + b + ',0)');
+        bctx.fillStyle = gr;
+        bctx.beginPath();
+        bctx.moveTo(G.xR, G.yT); bctx.lineTo(G.xR + wl, G.yT - ext);
+        bctx.lineTo(G.xR + wl, G.yB + ext); bctx.lineTo(G.xR, G.yB); bctx.closePath(); bctx.fill();
+      }
+      // 바닥 안쪽 밝은 반사 한 줄
+      const wl2 = (0.05 + 0.26 * o) * W * 0.8, ext2 = (0.010 + 0.030 * o) * H;
+      const gr2 = bctx.createLinearGradient(G.xR, 0, G.xR + wl2, 0);
+      gr2.addColorStop(0, 'rgba(' + r + ',' + gg + ',' + b + ',' + (0.30 * o).toFixed(3) + ')');
+      gr2.addColorStop(1, 'rgba(' + r + ',' + gg + ',' + b + ',0)');
+      bctx.fillStyle = gr2;
+      bctx.beginPath();
+      bctx.moveTo(G.xR, G.yB - 0.02 * H); bctx.lineTo(G.xR + wl2, G.yB + ext2 * 0.85);
+      bctx.lineTo(G.xR + wl2, G.yB + ext2 * 1.35); bctx.lineTo(G.xR, G.yB + 0.012 * H); bctx.closePath(); bctx.fill();
+    }
+
+    // 3) 지나가는 실루엣 (빛에서 깎아냄)
+    if (passers.length) {
+      bctx.globalCompositeOperation = 'destination-out';
+      for (const p of passers) {
+        const k = (now - p.t0) / p.dur;
+        if (k < 0 || k > 1) continue;
+        const xs = p.dir > 0 ? G.xL - 0.10 * W : G.xR + 0.30 * W;
+        const xe = p.dir > 0 ? G.xR + 0.30 * W : G.xL - 0.10 * W;
+        const x = xs + (xe - xs) * k;
+        const hgt = (G.yB - G.yT) * p.hs;
+        const bob = Math.abs(Math.sin(k * Math.PI * p.stride * 3.2 + p.bob)) * hgt * 0.012;
+        const ph = k * Math.PI * p.stride * 6.4 + p.bob;
+        bctx.filter = 'blur(' + (3.4 * S).toFixed(1) + 'px)';
+        bctx.globalAlpha = 0.93;
+        bctx.fillStyle = '#000'; bctx.strokeStyle = '#000';
+        drawSilhouette(bctx, x, G.yB + 0.02 * H - bob, hgt, ph);
+        bctx.filter = 'none'; bctx.globalAlpha = 1;
+      }
+      bctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  /* ---------------- 문·벽 위에 그리는 어두운 부품 ---------------- */
+  function drawDoorParts() {
+    const R = ROOMS[st.room];
+    const r = R.col[0], gg = R.col[1], b = R.col[2];
+    const o = clamp(st.open, 0, 1);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineCap = 'butt';
+    // 문짝 면 (아주 어둡게)
+    if (G.xFree - G.xL > 1) {
+      const lg = ctx.createLinearGradient(G.xL, 0, G.xFree, 0);
+      lg.addColorStop(0, 'rgba(' + R.dim[0] + ',' + R.dim[1] + ',' + R.dim[2] + ',0.07)');
+      lg.addColorStop(0.72, 'rgba(' + R.dim[0] + ',' + R.dim[1] + ',' + R.dim[2] + ',0.17)');
+      lg.addColorStop(1, 'rgba(' + r + ',' + gg + ',' + b + ',0.26)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(G.xL, G.yT, G.xFree - G.xL, G.yB - G.yT);
+      // 문 패널 홈 2개
+      ctx.strokeStyle = 'rgba(' + r + ',' + gg + ',' + b + ',0.06)';
+      ctx.lineWidth = 1;
+      const mx = (G.xL + G.xFree) / 2;
+      ctx.strokeRect(mx - (G.xFree - G.xL) * 0.22, G.yT + (G.yB - G.yT) * 0.10, (G.xFree - G.xL) * 0.44, (G.yB - G.yT) * 0.34);
+      ctx.strokeRect(mx - (G.xFree - G.xL) * 0.22, G.yT + (G.yB - G.yT) * 0.52, (G.xFree - G.xL) * 0.44, (G.yB - G.yT) * 0.34);
+    }
+    // 문짝 위·아래 모서리
+    ctx.strokeStyle = 'rgba(' + r + ',' + gg + ',' + b + ',0.10)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(G.xL, G.yT); ctx.lineTo(G.xFree, G.yTf);
+    ctx.moveTo(G.xL, G.yB); ctx.lineTo(G.xFree, G.yBf);
+    ctx.stroke();
+    // 문틀: 왼쪽 기둥, 위·아래 인방
+    ctx.lineWidth = 2.4 * S; ctx.strokeStyle = 'rgba(' + r + ',' + gg + ',' + b + ',0.16)';
+    ctx.beginPath(); ctx.moveTo(G.xL, G.yT - 0.012 * H); ctx.lineTo(G.xL, G.yB + 0.012 * H); ctx.stroke();
+    ctx.lineWidth = 1.6 * S; ctx.strokeStyle = 'rgba(' + r + ',' + gg + ',' + b + ',0.15)';
+    ctx.beginPath();
+    ctx.moveTo(G.xL - 0.012 * W, G.yT); ctx.lineTo(G.xR + 0.012 * W, G.yT);
+    ctx.moveTo(G.xL - 0.012 * W, G.yB); ctx.lineTo(G.xR + 0.012 * W, G.yB);
+    ctx.stroke();
+    // 자유단(빛 접점) 밝은 선
+    ctx.lineWidth = 1.5 * S; ctx.strokeStyle = 'rgba(' + r + ',' + gg + ',' + b + ',' + (0.30 + 0.35 * o).toFixed(3) + ')';
+    ctx.beginPath(); ctx.moveTo(G.xFree, G.yTf); ctx.lineTo(G.xFree, G.yBf); ctx.stroke();
+    // 문고리
+    const kx = G.xFree - 0.022 * W, ky = G.yT + (G.yB - G.yT) * 0.52, kr = 2.6 * S;
+    const kg = ctx.createRadialGradient(kx - kr * 0.3, ky - kr * 0.3, 0.2, kx, ky, kr * 1.7);
+    kg.addColorStop(0, 'rgba(255,240,220,' + (0.50 + 0.25 * o).toFixed(3) + ')');
+    kg.addColorStop(0.45, 'rgba(' + r + ',' + gg + ',' + b + ',0.32)');
+    kg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = kg; ctx.beginPath(); ctx.arc(kx, ky, kr * 1.7, 0, 6.2832); ctx.fill();
+  }
+
+  /* ---------------- 사운드 (WebAudio 합성) ---------------- */
+  let AC = null, master = null, noiseBuf = null, ambFlt = null, ambG = null, humG = null;
+  let soundOn = false, lastCreak = 0, nextBass = 0, nextBeep = 0;
+  const soundChip = document.getElementById('soundChip');
+  const soundTxt = document.getElementById('soundTxt');
+  function initAudio() {
+    if (AC) return true;
+    try {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return false;
+      AC = new Ctor();
+      master = AC.createGain(); master.gain.value = 0; master.connect(AC.destination);
+      const len = Math.floor(AC.sampleRate * 4);
+      const buf = AC.createBuffer(1, len, AC.sampleRate);
+      const d = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527;
+        d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.20;
+      }
+      noiseBuf = buf;
+      ambFlt = AC.createBiquadFilter(); ambFlt.type = 'lowpass'; ambFlt.frequency.value = 320; ambFlt.Q.value = 0.8;
+      ambG = AC.createGain(); ambG.gain.value = 0.20;
+      const src = AC.createBufferSource(); src.buffer = buf; src.loop = true; src.start();
+      src.connect(ambFlt); ambFlt.connect(ambG); ambG.connect(master);
+      const hum = AC.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 60;
+      const hf = AC.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 190;
+      humG = AC.createGain(); humG.gain.value = 0;
+      hum.connect(hf); hf.connect(humG); humG.connect(master); hum.start();
+      return true;
+    } catch (e) { AC = null; return false; }
+  }
+  function toggleSound() {
+    if (!initAudio()) return;
+    try { if (AC.state === 'suspended') AC.resume(); } catch (e) {}
+    st.soundOn = !st.soundOn; soundOn = st.soundOn;
+    const t = AC.currentTime;
+    master.gain.cancelScheduledValues(t);
+    master.gain.setTargetAtTime(soundOn ? 0.85 : 0, t, 0.10);
+    nextBass = t + 0.3; nextBeep = t + 0.8;
+    soundChip.classList.toggle('on', soundOn);
+    soundTxt.textContent = soundOn ? '소리 ON' : '소리 OFF';
+  }
+  function playKnock() {
+    if (!AC || !soundOn) return;
+    const now = AC.currentTime;
+    for (let k = 0; k < 2; k++) {
+      const t = now + k * 0.145;
+      try {
+        const o = AC.createOscillator(), g = AC.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.11);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.55, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.22);
+        const ns = AC.createBufferSource(); ns.buffer = noiseBuf;
+        const nf = AC.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 540;
+        const ng = AC.createGain();
+        ng.gain.setValueAtTime(0.35, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 0.1);
+      } catch (e) {}
+    }
+  }
+  function playCreak(strength) {
+    if (!AC || !soundOn) return;
+    const t = AC.currentTime + 0.01;
+    try {
+      const o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
+      o.type = 'sawtooth';
+      const f0 = 70 + Math.random() * 60;
+      o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * (1.3 + Math.random() * 0.5), t + 0.28);
+      f.type = 'bandpass'; f.frequency.value = 750 + Math.random() * 350; f.Q.value = 7;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.14 * clamp(strength, 0.4, 1), t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.33);
+      o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 0.36);
+    } catch (e) {}
+  }
+  function playBeep(t0, freq, dur) {
+    try {
+      const o = AC.createOscillator(), g = AC.createGain();
+      o.type = 'square'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.035, t0 + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.02);
+    } catch (e) {}
+  }
+  function audioUpdate(now) {
+    if (!AC || !soundOn || AC.state !== 'running') return;
+    const c = AC.currentTime, o = clamp(st.open, 0, 1);
+    ambFlt.frequency.setTargetAtTime(260 + o * 1500, c, 0.15);
+    ambG.gain.setTargetAtTime(0.20 + o * 0.55, c, 0.2);
+    humG.gain.setTargetAtTime(st.room === 2 ? 0.045 + o * 0.05 : 0, c, 0.25);
+    const R = ROOMS[st.room];
+    if (R.amb === 'jazz' && c > nextBass) {
+      nextBass = c + 0.42 + Math.random() * 0.24;
+      try {
+        const notes = [55, 62, 73, 82];
+        const f = notes[Math.floor(Math.random() * notes.length)];
+        const osc = AC.createOscillator(), g = AC.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f * 1.02, c); osc.frequency.exponentialRampToValueAtTime(f * 0.98, c + 0.3);
+        g.gain.setValueAtTime(0.0001, c); g.gain.exponentialRampToValueAtTime(0.5, c + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, c + 0.55);
+        osc.connect(g); g.connect(ambFlt); osc.start(c); osc.stop(c + 0.6);
+      } catch (e) {}
+    }
+    if (R.amb === 'lab' && c > nextBeep) {
+      nextBeep = c + 1.4 + Math.random() * 3.0;
+      playBeep(c + 0.01, 1200 + Math.random() * 700, 0.06);
+    }
+    if (R.amb === 'snow') {
+      // 바람 살랑임
+      const gust = 0.5 + 0.5 * Math.sin(now * 0.0006) * Math.sin(now * 0.00021 + 1.3);
+      ambG.gain.setTargetAtTime(0.16 + o * 0.5 + gust * 0.12, c, 0.3);
+    }
+    if (R.amb === 'jazz' && Math.abs(st.vel) > 0.4 && now - lastCreak > 500) {
+      // (creak 은 update 에서 트리거)
+    }
+  }
+
+  /* ---------------- 입력 ---------------- */
+  function knock(now) {
+    st.rattle = 1; st.knocks++; st.knockAt = now;
+    autoOpenAt = now + 520;
+    playKnock();
+  }
+  function setRoom(i) {
+    if (i === st.room || i === st.pending) return;
+    if (st.fade <= 0.02) { st.room = i; st.pending = -1; st.fadeDir = 1; }
+    else { st.pending = i; st.fadeDir = -1; }
+    refreshChips();
+  }
+  function refreshChips() {
+    document.querySelectorAll('.chip.room').forEach((el) => el.classList.toggle('active', +el.dataset.room === st.room));
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key;
+    const now = performance.now();
+    let handled = true;
+    if (k === 'Enter' || k === ' ') knock(now);
+    else if (k === 'ArrowUp') { st.openT = clamp(st.openT + 0.16, 0, 1); }
+    else if (k === 'ArrowDown') { st.openT = clamp(st.openT - 0.16, 0, 1); }
+    else if (k === '1' || k === '2' || k === '3') setRoom(+k - 1);
+    else if (k === 'm' || k === 'M') toggleSound();
+    else handled = false;
+    if (handled) { e.preventDefault(); showHint(); }
+  });
+  cv.addEventListener('click', () => { knock(performance.now()); showHint(); });
+  document.getElementById('chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    if (chip.dataset.room !== undefined) setRoom(+chip.dataset.room);
+    else if (chip.id === 'soundChip') toggleSound();
+    else if (chip.querySelector('i') && chip.querySelector('i').textContent === 'OK') knock(performance.now());
+    showHint();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!AC) return;
+    try { if (document.hidden) AC.suspend(); else if (soundOn) AC.resume(); } catch (e) {}
+  });
+
+  /* ---------------- 힌트 바 ---------------- */
+  const uiBar = document.getElementById('uiBar');
+  let hintTimer = 0;
+  function showHint() {
+    uiBar.classList.remove('hide');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => uiBar.classList.add('hide'), 3500);
+  }
+
+  /* ---------------- 캡션 ---------------- */
+  const cap = document.getElementById('cap');
+  const capEn = document.getElementById('capEn');
+  const capTime = document.getElementById('capTime');
+  const capMeta = document.getElementById('capMeta');
+  function refreshCaption() {
+    const R = ROOMS[st.room];
+    const deg = Math.round(st.open * 78);
+    capEn.textContent = R.en + ' · ' + R.ko;
+    capTime.textContent = deg + '°';
+    capMeta.textContent = 'DOOR ' + (st.open < 0.02 ? 'CRACK' : deg + '° OPEN') + ' · KNOCKS ' + st.knocks + ' · PASSERS ' + passers.length;
+    cap.style.color = R.caption;
+  }
+
+  /* ---------------- 루프 ---------------- */
+  let lastT = 0, lastCap = 0;
+  function update(dt, now) {
+    if (st.fadeDir < 0) {
+      st.fade -= dt * 3.2;
+      if (st.fade <= 0) {
+        st.fade = 0;
+        if (st.pending >= 0) { st.room = st.pending; st.pending = -1; refreshChips(); }
+        st.fadeDir = 1;
+      }
+    } else if (st.fadeDir > 0) {
+      st.fade += dt * 2.6;
+      if (st.fade >= 1) { st.fade = 1; st.fadeDir = 0; }
+    }
+    // 노크 후 자동 살짝 열림
+    if (autoOpenAt && now >= autoOpenAt) {
+      autoOpenAt = 0;
+      st.openT = Math.max(st.openT, 0.34);
+    }
+    // 스프링 감쇠
+    const kSpr = 58, damp = 10.5;
+    const acc = (st.openT - st.open) * kSpr - st.vel * damp;
+    st.vel += acc * dt;
+    st.open += st.vel * dt;
+    if (st.open < 0) { st.open = 0; if (st.vel < 0) st.vel = 0; }
+    if (st.open > 1) { st.open = 1; if (st.vel > 0) st.vel = 0; }
+    st.rattle *= Math.exp(-dt * 8.5);
+    if (st.rattle < 0.001) st.rattle = 0;
+    // 경첩 삐걱 소리
+    if (Math.abs(st.vel) > 0.38 && now - lastCreak > 420) {
+      lastCreak = now;
+      playCreak(Math.min(1, Math.abs(st.vel) / 0.9));
+    }
+    // 지나가는 그림자
+    if (now > nextPassAt) spawnPasser(now);
+    for (let i = passers.length - 1; i >= 0; i--) {
+      if (now - passers[i].t0 > passers[i].dur) passers.splice(i, 1);
+    }
+  }
+
+  function render(now) {
+    computeGeom(now);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+
+    buildBeam(now);
+
+    gctx.clearRect(0, 0, glow.width, glow.height);
+    gctx.drawImage(beam, 0, 0, glow.width, glow.height);
+
+    drawDoorParts();
+
+    const fa = st.fade;
+    if (fa > 0.01) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = fa;
+      ctx.drawImage(beam, 0, 0, W, H);
+      ctx.globalAlpha = 0.55 * fa;
+      ctx.drawImage(glow, 0, 0, W, H);
+      ctx.globalAlpha = 0.30 * fa;
+      ctx.drawImage(glow, -W * 0.02, -H * 0.02, W * 1.04, H * 1.04);
+      ctx.globalAlpha = 1;
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    if (now - lastCap > 250) { lastCap = now; refreshCaption(); }
+  }
+
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (document.hidden) return;
+    if (ts - lastT < 24) return;
+    const dt = Math.min(0.06, lastT ? (ts - lastT) / 1000 : 0.025);
+    lastT = ts;
+    update(dt, ts);
+    render(ts);
+    audioUpdate(ts);
+  }
+
+  /* ---------------- QA 훅 ---------------- */
+  window.__doorCrack = function () {
+    return {
+      room: st.room, roomName: ROOMS[st.room].id,
+      open: +st.open.toFixed(3), openT: st.openT, vel: +st.vel.toFixed(3),
+      fade: +st.fade.toFixed(3), rattle: +st.rattle.toFixed(3), knocks: st.knocks,
+      passers: passers.map((p) => ({ dir: p.dir, t0: Math.round(p.t0), dur: Math.round(p.dur) })),
+      soundOn: st.soundOn, audioState: AC ? AC.state : 'none',
+      hintHidden: uiBar.classList.contains('hide'),
+      geo: { xFree: +G.xFree.toFixed(1), xR: +G.xR.toFixed(1) }
+    };
+  };
+  window.__doorKnock = function () { knock(performance.now()); };
+  window.__doorPasser = function () { spawnPasser(performance.now() - 100); };
+
+  /* ---------------- 시작 ---------------- */
+  resize();
+  refreshChips();
+  refreshCaption();
+  showHint();
+  nextPassAt = performance.now() + 1900;
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

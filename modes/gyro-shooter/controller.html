@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#04070d">
+<title>GYRO SHOOTER — 컨트롤러</title>
+<style>
+  :root{
+    --cyan:#3df5ff; --cyan-rgb:61,245,255;
+    --amber:#ffb02e; --amber-rgb:255,176,46;
+    --pink:#ff3cac; --lime:#9dff3c;
+    --bg:#04070d; --ink:#e9f6ff; --dim:rgba(210,235,255,.6); --faint:rgba(210,235,255,.36);
+    --font:-apple-system,"SF Pro Text","Segoe UI","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono","Noto Sans Mono CJK KR",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#000;color:var(--ink);font-family:var(--font);overscroll-behavior:none}
+  body{position:fixed;inset:0;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  #app{
+    height:100%;display:flex;flex-direction:column;gap:8px;
+    padding:max(10px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+    background:radial-gradient(120% 46% at 50% 0%, rgba(22,140,170,.18), rgba(4,7,13,0) 62%), var(--bg);
+    overflow-y:auto;overflow-x:hidden;
+  }
+  .hidden{display:none !important}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  @keyframes statPop{0%{transform:scale(1)}40%{transform:scale(1.14);color:#fff}100%{transform:scale(1)}}
+  button{font-family:inherit;color:inherit;cursor:pointer}
+  button:disabled{opacity:.45}
+
+  /* top bar */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding:2px 2px 0}
+  .brand{display:flex;align-items:center;gap:7px;font-weight:900;font-size:13px;letter-spacing:.13em;color:#ecfbff;white-space:nowrap}
+  .brand svg{width:19px;height:19px;display:block;flex:none;filter:drop-shadow(0 0 5px rgba(var(--cyan-rgb),.55))}
+  .pill{display:flex;align-items:center;gap:6px;max-width:64vw;font-size:11px;font-weight:700;padding:6px 10px;border-radius:99px;border:1px solid rgba(255,255,255,.15);background:rgba(8,16,24,.7);color:var(--dim);letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;box-shadow:0 0 7px currentColor}
+  .pill.connecting{color:var(--amber);border-color:rgba(var(--amber-rgb),.42);background:rgba(40,28,6,.4)}
+  .pill.connecting .dot{animation:pulse 1s infinite}
+  .pill.connected{color:#4dffa0;border-color:rgba(77,255,160,.45);background:rgba(14,46,32,.45)}
+  .pill.error{color:#ff6478;border-color:rgba(255,100,120,.45);background:rgba(48,12,18,.45)}
+
+  /* room entry */
+  .room-entry{display:flex;gap:8px;flex:none}
+  .room-entry input{flex:1;min-width:0;height:46px;border-radius:12px;border:1.5px solid rgba(var(--cyan-rgb),.3);background:rgba(6,14,22,.85);color:#fff;font:800 19px/1 var(--mono);letter-spacing:.34em;text-align:center;text-transform:uppercase;outline:none;padding:0 0 0 .34em;-webkit-appearance:none}
+  .room-entry input::placeholder{color:rgba(210,235,255,.25);letter-spacing:.2em}
+  .room-entry input:focus{border-color:var(--cyan);box-shadow:0 0 16px rgba(var(--cyan-rgb),.25)}
+  .room-entry button{flex:none;height:46px;padding:0 18px;border-radius:12px;border:0;background:var(--cyan);color:#031016;font-weight:800;font-size:14px}
+
+  /* cards */
+  .card{background:linear-gradient(170deg,rgba(10,22,34,.88),rgba(5,10,18,.88));border:1px solid rgba(var(--cyan-rgb),.16);border-radius:16px;padding:11px 13px;flex:none}
+  .status-card .row-top{display:flex;align-items:center;justify-content:space-between}
+  .room-tag{display:flex;align-items:center;gap:8px;font:700 10px/1 var(--mono);letter-spacing:.2em;color:var(--dim)}
+  .room-tag b{font:800 13px/1 var(--mono);letter-spacing:.16em;color:#fff}
+  .link-btn{background:none;border:0;color:rgba(var(--cyan-rgb),.85);font-size:11px;font-weight:700;padding:5px 3px}
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:9px}
+  .stat{background:rgba(0,0,0,.38);border-radius:10px;padding:7px 8px 8px;border:1px solid rgba(255,255,255,.06);min-width:0}
+  .stat span{display:block;font:700 9px/1 var(--mono);letter-spacing:.18em;color:var(--faint);white-space:nowrap}
+  .stat b{display:block;margin-top:6px;font:900 20px/1 var(--mono);color:#fff;letter-spacing:.01em;font-variant-numeric:tabular-nums;white-space:nowrap;transform-origin:left center}
+  .stat b.pop{animation:statPop .22s ease-out}
+
+  /* gyro */
+  .gyro-card{display:flex;flex-direction:column;gap:8px}
+  .gyro-main{display:flex;align-items:center;gap:10px}
+  .gyro-info{flex:1;min-width:0}
+  .gyro-info b{display:block;font-size:14.5px;font-weight:800;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gyro-hint{display:block;font-size:11px;color:var(--dim);line-height:1.4;min-height:15.4px}
+  .btn-gyro{flex:none;height:46px;padding:0 16px;border-radius:13px;border:0;background:linear-gradient(135deg,#3df5ff,#74b8ff);color:#02141c;font-weight:900;font-size:14px;letter-spacing:.03em;box-shadow:0 0 20px rgba(var(--cyan-rgb),.32);white-space:nowrap}
+  .btn-gyro.on{background:rgba(var(--cyan-rgb),.12);border:1px solid rgba(var(--cyan-rgb),.45);color:var(--cyan);box-shadow:none}
+  .gyro-sub{display:flex;align-items:center;gap:8px}
+  .btn-ghost{height:40px;padding:0 14px;border-radius:11px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);color:var(--ink);font-weight:700;font-size:12.5px;white-space:nowrap}
+  .btn-ghost:active{transform:scale(.97);background:rgba(var(--cyan-rgb),.12)}
+  .gyro-raw{margin-left:auto;font:600 10.5px/1 var(--mono);color:var(--faint);letter-spacing:.03em;white-space:nowrap}
+
+  /* aim pad */
+  .pad-wrap{flex:none;position:relative}
+  .pad{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;border:1.5px solid rgba(var(--cyan-rgb),.24);overflow:hidden;touch-action:none;cursor:crosshair;
+    background:radial-gradient(circle at 50% 50%, rgba(var(--cyan-rgb),.075), rgba(0,0,0,0) 72%), #020508;
+    box-shadow:inset 0 0 26px rgba(var(--cyan-rgb),.06)}
+  .pad-grid{position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(rgba(var(--cyan-rgb),.07) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--cyan-rgb),.07) 1px, transparent 1px);
+    background-size:10% 10%;background-position:center}
+  .pad-axis{position:absolute;inset:0;pointer-events:none}
+  .pad-axis::before{content:"";position:absolute;left:50%;top:7%;bottom:7%;width:1px;background:rgba(var(--cyan-rgb),.15)}
+  .pad-axis::after{content:"";position:absolute;top:50%;left:7%;right:7%;height:1px;background:rgba(var(--cyan-rgb),.15)}
+  .pad-dot{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid var(--cyan);pointer-events:none;
+    box-shadow:0 0 12px rgba(var(--cyan-rgb),.55), inset 0 0 8px rgba(var(--cyan-rgb),.25);transition:transform .07s, box-shadow .07s, border-color .2s}
+  .pad-dot::before,.pad-dot::after{content:"";position:absolute;background:var(--cyan)}
+  .pad-dot::before{left:50%;top:-8px;width:2px;height:8px;margin-left:-1px;box-shadow:0 34px 0 0 var(--cyan)}
+  .pad-dot::after{top:50%;left:-8px;height:2px;width:8px;margin-top:-1px;box-shadow:34px 0 0 0 var(--cyan)}
+  .pad-dot.fire{transform:scale(1.32);box-shadow:0 0 24px rgba(var(--cyan-rgb),.95), inset 0 0 12px rgba(var(--cyan-rgb),.5)}
+  .pad-dot.p2{border-color:var(--amber);box-shadow:0 0 12px rgba(var(--amber-rgb),.55), inset 0 0 8px rgba(var(--amber-rgb),.25)}
+  .pad-dot.p2::before,.pad-dot.p2::after{background:var(--amber)}
+  .pad-tag{position:absolute;right:10px;top:7px;font:700 9px/1 var(--mono);letter-spacing:.14em;color:rgba(var(--cyan-rgb),.55);pointer-events:none}
+  .pad-label{position:absolute;left:10px;bottom:7px;font:700 9px/1 var(--mono);letter-spacing:.12em;color:rgba(210,235,255,.4);pointer-events:none}
+
+  /* fire row */
+  .fire-row{display:flex;align-items:center;gap:12px;flex:none;margin-top:2px}
+  .fire-left{flex:1;display:flex;flex-direction:column;gap:9px;min-width:0}
+  .seg{display:flex;background:rgba(8,16,26,.85);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:3px}
+  .seg button{flex:1;height:38px;border:0;border-radius:9px;background:transparent;color:var(--dim);font-weight:800;font-size:13px;letter-spacing:.04em}
+  .seg button.on{background:rgba(var(--cyan-rgb),.18);color:#fff;box-shadow:inset 0 0 0 1px rgba(var(--cyan-rgb),.5)}
+  .mode-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .mode-btns button{height:58px;border-radius:13px;border:1.5px solid rgba(255,255,255,.13);background:rgba(8,16,26,.85);color:var(--dim);font-weight:800;font-size:12.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0;white-space:nowrap}
+  .mode-btns button i{font-style:normal;font:800 9px/1 var(--mono);letter-spacing:.16em;opacity:.6}
+  .mode-btns button.on{border-color:rgba(var(--cyan-rgb),.65);color:#eaffff;background:rgba(var(--cyan-rgb),.12);box-shadow:0 0 16px rgba(var(--cyan-rgb),.18)}
+  .fire-btn{flex:none;width:154px;height:154px;border-radius:50%;border:2.5px solid rgba(var(--cyan-rgb),.85);color:#fff;
+    background:radial-gradient(circle at 50% 38%, rgba(var(--cyan-rgb),.32), rgba(10,40,60,.55) 55%, rgba(4,12,20,.92) 100%);
+    box-shadow:0 0 34px rgba(var(--cyan-rgb),.35), inset 0 0 32px rgba(var(--cyan-rgb),.22);
+    touch-action:none;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;
+    transition:transform .06s, box-shadow .06s, border-color .1s, background .1s}
+  .fire-btn span{font:900 27px/1 var(--font);letter-spacing:.12em;padding-left:.12em}
+  .fire-btn small{font:700 8.5px/1 var(--mono);letter-spacing:.1em;color:rgba(190,245,255,.68)}
+  .fire-btn.pressed{transform:scale(.93);border-color:#b9fcff;
+    box-shadow:0 0 60px rgba(var(--cyan-rgb),.8), inset 0 0 46px rgba(var(--cyan-rgb),.45);
+    background:radial-gradient(circle at 50% 40%, rgba(160,250,255,.65), rgba(30,120,160,.6) 60%, rgba(8,30,46,.9) 100%)}
+  .fire-btn.denied{border-color:rgba(255,100,120,.85);box-shadow:0 0 28px rgba(255,100,120,.45)}
+
+  /* tool row */
+  .tool-row{display:flex;gap:9px;flex:none;margin-top:auto}
+  .tool-row button{flex:1;height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.13);background:rgba(8,16,26,.78);color:var(--dim);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:7px}
+  .tool-row button:active{transform:scale(.97);background:rgba(var(--cyan-rgb),.1)}
+  .tool-row button.on{color:var(--cyan);border-color:rgba(var(--cyan-rgb),.45);background:rgba(var(--cyan-rgb),.08)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="32" cy="32" r="20" stroke="#3df5ff" stroke-width="3.2"/>
+        <circle cx="32" cy="32" r="4" fill="#fff"/>
+        <path d="M32 5v13M32 46v13M5 32h13M46 32h13" stroke="#3df5ff" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M47 17l9-9M17 17l-9-9" stroke="#ffb02e" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <span>GYRO SHOOTER</span>
+    </div>
+    <div id="pill" class="pill connecting"><span class="dot"></span><span id="pillText">연결 준비 중…</span></div>
+  </header>
+
+  <section id="roomEntry" class="room-entry hidden">
+    <input id="roomInput" type="text" inputmode="latin" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="4" placeholder="ROOM" aria-label="방 코드 4자리">
+    <button id="joinBtn" type="button">연결</button>
+  </section>
+
+  <section class="card status-card">
+    <div class="row-top">
+      <div class="room-tag"><span>ROOM</span><b id="roomLabel">----</b></div>
+      <button id="changeRoomBtn" class="link-btn" type="button">코드 변경</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>SCORE</span><b id="statScore">0</b></div>
+      <div class="stat"><span id="statMidLabel">TIME</span><b id="statMid">—</b></div>
+      <div class="stat"><span>COMBO</span><b id="statCombo">—</b></div>
+    </div>
+  </section>
+
+  <section class="card gyro-card">
+    <div class="gyro-main">
+      <div class="gyro-info"><b id="gyroState">자이로 꺼짐</b></div>
+      <button id="gyroBtn" class="btn-gyro" type="button" disabled>자이로 켜기</button>
+    </div>
+    <small id="gyroHint" class="gyro-hint">‘자이로 켜기’를 눌러 폰 기울기로 조준하세요</small>
+    <div class="gyro-sub">
+      <button id="recenterBtn" class="btn-ghost" type="button">◎ 영점 맞추기</button>
+      <span id="gyroRaw" class="gyro-raw">β ---  γ ---</span>
+    </div>
+  </section>
+
+  <section class="pad-wrap">
+    <div id="pad" class="pad" aria-label="조준 트랙패드">
+      <div class="pad-grid"></div>
+      <div class="pad-axis"></div>
+      <div id="padDot" class="pad-dot"></div>
+      <span class="pad-tag" id="padTag">AIM PAD</span>
+      <span class="pad-label">드래그 조준 · 탭 발사</span>
+    </div>
+  </section>
+
+  <section class="fire-row">
+    <div class="fire-left">
+      <div class="seg" id="fireSeg">
+        <button type="button" data-auto="1" class="on">연사</button>
+        <button type="button" data-auto="0">단발</button>
+      </div>
+      <div class="mode-btns" id="modeBtns">
+        <button type="button" data-mode="meteor" class="on"><i>1</i>유성</button>
+        <button type="button" data-mode="target"><i>2</i>타겟</button>
+        <button type="button" data-mode="dart"><i>3</i>다트</button>
+      </div>
+    </div>
+    <button id="fireBtn" class="fire-btn" type="button"><span>FIRE</span><small>꾹 누르면 연사</small></button>
+  </section>
+
+  <footer class="tool-row">
+    <button id="restartBtn" type="button">↺ 재시작</button>
+    <button id="soundBtn" type="button">🔇 소리 OFF</button>
+  </footer>
+</div>
+
+<script>
+/* =====================================================================
+   GYRO SHOOTER — CONTROLLER (iPhone / Android · portrait)
+   gyro (beta/gamma) 60Hz aim · touch trackpad fallback · PeerJS DataChannel
+   ===================================================================== */
+(function(){
+'use strict';
+
+const PEER_CDN = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+const PEER_PREFIX = 'gyroshooter1-';
+const GYRO_SPAN_X = 64;  // degrees of gamma for full wall width
+const GYRO_SPAN_Y = 44;  // degrees of beta  for full wall height
+const PAD_PAUSE_MS = 1500;
+
+const $ = (id)=> document.getElementById(id);
+const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+const els = {
+  pill:$('pill'), pillText:$('pillText'), roomEntry:$('roomEntry'), roomInput:$('roomInput'), joinBtn:$('joinBtn'),
+  roomLabel:$('roomLabel'), changeRoomBtn:$('changeRoomBtn'),
+  statScore:$('statScore'), statMid:$('statMid'), statMidLabel:$('statMidLabel'), statCombo:$('statCombo'),
+  gyroState:$('gyroState'), gyroHint:$('gyroHint'), gyroBtn:$('gyroBtn'), recenterBtn:$('recenterBtn'), gyroRaw:$('gyroRaw'),
+  pad:$('pad'), padDot:$('padDot'), padTag:$('padTag'),
+  fireSeg:$('fireSeg'), modeBtns:$('modeBtns'), fireBtn:$('fireBtn'),
+  restartBtn:$('restartBtn'), soundBtn:$('soundBtn')
+};
+
+function normRoom(v){ const s = String(v||'').trim().toUpperCase(); return /^[A-Z0-9]{4}$/.test(s) ? s : ''; }
+let room = normRoom(new URLSearchParams(location.search).get('room'));
+
+/* ---------- state ---------- */
+const st = {
+  aim:{ x:0.5, y:0.5 },
+  gyroTarget:{ x:0.5, y:0.5 },
+  gyro:{ enabled:false, gotData:false, g0:0, b0:0, hasZero:false, rawB:null, rawG:null, checkTimer:0 },
+  padPauseGyroUntil:0,
+  auto:true,
+  soundOn:false,
+  mode:'meteor',
+  phase:'lobby',
+  playerIdx:-1
+};
+let peer = null, conn = null;
+let connected = false, connecting = false, full = false;
+let connectGeneration = 0, reconnectTimer = 0, deniedTimer = 0;
+let pillState = { kind:'connecting', text:'연결 준비 중…' };
+let lastPhase = '';
+let libState = 'idle';
+let sendCount = 0;
+
+function vibrate(p){ try{ if (navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+
+/* ---------- pill ---------- */
+function setPill(kind, text){
+  pillState = { kind, text };
+  els.pill.className = 'pill ' + kind;
+  els.pillText.textContent = text;
+}
+function connText(){ return 'P' + (st.playerIdx >= 0 ? (st.playerIdx + 1) : 1) + ' 연결됨'; }
+
+/* ---------- send ---------- */
+function send(obj){
+  if (connected && conn && conn.open){
+    try{ conn.send(obj); return true; }catch(e){}
+  }
+  return false;
+}
+
+/* ---------- PeerJS client ---------- */
+function loadPeerLib(){
+  if (window.Peer) return Promise.resolve(true);
+  return new Promise(resolve=>{
+    libState = 'loading';
+    let done = false;
+    const finish = (ok)=>{ if (done) return; done = true; libState = ok ? 'ready' : 'failed'; resolve(ok && !!window.Peer); };
+    const s = document.createElement('script');
+    s.src = PEER_CDN; s.async = true;
+    s.onload = ()=> finish(true);
+    s.onerror = ()=> finish(false);
+    document.head.appendChild(s);
+    setTimeout(()=> finish(!!window.Peer), 8000);
+  });
+}
+function teardown(){
+  connected = false; connecting = false;
+  if (conn){ try{ conn.close(); }catch(e){} conn = null; }
+  if (peer){ try{ peer.destroy(); }catch(e){} peer = null; }
+  clearTimeout(reconnectTimer);
+}
+function scheduleRetry(ms){
+  if (full) return;
+  clearTimeout(reconnectTimer);
+  const gen = connectGeneration;
+  reconnectTimer = setTimeout(()=>{ if (gen === connectGeneration && !connected && !full) startConnect(); }, ms);
+}
+async function startConnect(){
+  if (!room){ showRoomEntry(true); setPill('connecting', '방 코드를 입력하세요'); return; }
+  full = false;
+  const gen = ++connectGeneration;
+  clearTimeout(reconnectTimer);
+  teardown();
+  connecting = true;
+  setPill('connecting', '릴레이 연결 중…');
+  updateRoomUI();
+  const ok = await loadPeerLib();
+  if (gen !== connectGeneration) return;
+  if (!ok){ connecting = false; setPill('error', '오프라인 · 릴레이 서버 불가'); scheduleRetry(6000); return; }
+  let pr;
+  try{ pr = new Peer({ debug:1 }); }
+  catch(e){ connecting = false; setPill('error', '연결 초기화 실패'); scheduleRetry(4000); return; }
+  peer = pr;
+  pr.on('open', ()=> {
+    if (peer !== pr || gen !== connectGeneration) return;
+    openConn(pr, gen);
+  });
+  pr.on('error', (err)=>{
+    if (peer !== pr) return;
+    const type = err && err.type;
+    connecting = false;
+    if (type === 'peer-unavailable'){ setPill('error', '호스트 없음 · 코드 ' + room + ' 확인'); scheduleRetry(2500); }
+    else if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed'){ setPill('error', '네트워크 오류 · 재시도 중'); scheduleRetry(3000); }
+    else console.warn('[peer error]', type, err);
+  });
+  pr.on('disconnected', ()=>{
+    if (peer === pr && !pr.destroyed && !connected){ try{ pr.reconnect(); }catch(e){} }
+  });
+}
+function openConn(pr, gen){
+  let c;
+  try{ c = pr.connect(PEER_PREFIX + room.toLowerCase(), { reliable:true }); }
+  catch(e){ connecting = false; setPill('error', '연결 실패 · 재시도'); scheduleRetry(2500); return; }
+  conn = c;
+  const failTimer = setTimeout(()=>{
+    if (conn === c && !connected){ try{ c.close(); }catch(e){} connecting = false; if (peer === pr && gen === connectGeneration){ setPill('error', '응답 없음 · 재시도 중'); scheduleRetry(3500); } }
+  }, 8000);
+  c.on('open', ()=>{
+    clearTimeout(failTimer);
+    if (conn !== c) return;
+    connected = true; connecting = false;
+    setPill('connected', connText());
+    showRoomEntry(false);
+    vibrate(18);
+    send({ t:'aim', x:+st.aim.x.toFixed(4), y:+st.aim.y.toFixed(4) });
+    send({ t:'mode', mode:st.mode });
+    send({ t:'sound', on:st.soundOn });
+  });
+  c.on('data', (m)=>{ if (conn === c) onHostData(m); });
+  c.on('close', ()=>{
+    clearTimeout(failTimer);
+    if (conn !== c) return;
+    conn = null;
+    const was = connected;
+    connected = false;
+    if (was) vibrate(25);
+    if (!full){ setPill('connecting', '연결 끊김 · 재연결…'); scheduleRetry(1200); }
+  });
+  c.on('error', ()=>{});
+}
+
+/* ---------- host messages ---------- */
+function onHostData(m){
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'hello'){
+    st.playerIdx = m.player | 0;
+    els.padDot.classList.toggle('p2', st.playerIdx === 1);
+    els.padTag.textContent = 'P' + (st.playerIdx + 1) + ' AIM PAD';
+    setPill('connected', connText());
+    if (m.mode) setModeUI(m.mode);
+    vibrate(20);
+    return;
+  }
+  if (m.t === 'full'){
+    full = true; connected = false;
+    setPill('error', '방이 가득 찼어요 (2/2)');
+    return;
+  }
+  if (m.t === 's'){
+    if (m.mode && m.mode !== st.mode) setModeUI(m.mode);
+    st.phase = m.phase;
+    setText(els.statScore, (m.score | 0).toLocaleString());
+    setText(els.statCombo, m.combo >= 2 ? '×' + m.combo : '—');
+    if (m.mode === 'meteor'){
+      setText(els.statMidLabel, 'SHIELD');
+      setText(els.statMid, '◆'.repeat(Math.max(0, m.mid | 0)) + '◇'.repeat(Math.max(0, (m.midMax | 0) - (m.mid | 0))));
+    } else if (m.mode === 'target'){
+      const secs = Math.max(0, Math.ceil(m.mid));
+      setText(els.statMidLabel, 'TIME');
+      setText(els.statMid, '0:' + String(secs).padStart(2, '0'));
+    } else {
+      setText(els.statMidLabel, 'DARTS');
+      setText(els.statMid, (m.mid | 0) + ' / ' + (m.midMax | 0));
+    }
+    if (m.phase === 'over' && lastPhase !== 'over'){
+      setPill('connecting', '라운드 종료 · FIRE로 재시작');
+    } else if (m.phase === 'playing' && lastPhase === 'over' && connected){
+      setPill('connected', connText());
+    }
+    lastPhase = m.phase;
+    return;
+  }
+  if (m.t === 'e'){
+    if (m.k === 'hit'){ vibrate(m.pts >= 300 ? 60 : 28); flashScore(); }
+    else if (m.k === 'miss') vibrate(12);
+  }
+}
+const textCache = {};
+function setText(el, val){ if (textCache[el.id] !== val){ textCache[el.id] = val; el.textContent = val; } }
+function flashScore(){
+  const el = els.statScore;
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+/* ---------- room UI ---------- */
+function updateRoomUI(){
+  els.roomLabel.textContent = room || '----';
+  if (room) els.roomInput.value = room;
+}
+function showRoomEntry(show){
+  els.roomEntry.classList.toggle('hidden', !show);
+  if (show){ els.roomInput.value = room || ''; }
+}
+function joinFromInput(){
+  const r = normRoom(els.roomInput.value);
+  if (!r){
+    els.roomInput.style.borderColor = 'rgba(255,100,120,.85)';
+    setTimeout(()=>{ els.roomInput.style.borderColor = ''; }, 700);
+    els.roomInput.focus();
+    return;
+  }
+  room = r;
+  els.roomInput.blur();
+  showRoomEntry(false);
+  startConnect();
+}
+
+/* ---------- mode / fire-mode UI ---------- */
+function setModeUI(mode){
+  if (!['meteor','target','dart'].includes(mode)) return;
+  st.mode = mode;
+  els.modeBtns.querySelectorAll('button').forEach(b=> b.classList.toggle('on', b.dataset.mode === mode));
+  els.fireBtn.querySelector('small').textContent = st.auto ? '꾹 누르면 연사' : '탭해서 발사';
+}
+function setAutoUI(auto){
+  st.auto = auto;
+  els.fireSeg.querySelectorAll('button').forEach(b=> b.classList.toggle('on', (b.dataset.auto === '1') === auto));
+  els.fireBtn.querySelector('small').textContent = st.auto ? '꾹 누르면 연사' : '탭해서 발사';
+}
+
+/* ---------- aim pad ---------- */
+function updatePadDot(){
+  els.padDot.style.left = (st.aim.x * 100).toFixed(2) + '%';
+  els.padDot.style.top = (st.aim.y * 100).toFixed(2) + '%';
+}
+function setAimFromPointer(e){
+  const r = els.pad.getBoundingClientRect();
+  st.aim.x = clamp((e.clientX - r.left) / r.width, 0, 1);
+  st.aim.y = clamp((e.clientY - r.top) / r.height, 0, 1);
+  st.padPauseGyroUntil = performance.now() + PAD_PAUSE_MS;
+  updatePadDot();
+  send({ t:'aim', x:+st.aim.x.toFixed(4), y:+st.aim.y.toFixed(4) });
+}
+let padPointerId = null, padStart = null;
+els.pad.addEventListener('pointerdown', (e)=>{
+  e.preventDefault();
+  if (padPointerId !== null) return;
+  padPointerId = e.pointerId;
+  try{ els.pad.setPointerCapture(e.pointerId); }catch(err){}
+  padStart = { x:e.clientX, y:e.clientY, t:performance.now(), moved:0 };
+  setAimFromPointer(e);
+});
+els.pad.addEventListener('pointermove', (e)=>{
+  if (e.pointerId !== padPointerId) return;
+  e.preventDefault();
+  if (padStart) padStart.moved = Math.max(padStart.moved, Math.hypot(e.clientX - padStart.x, e.clientY - padStart.y));
+  setAimFromPointer(e);
+});
+function padRelease(e){
+  if (e.pointerId !== padPointerId) return;
+  padPointerId = null;
+  const wasTap = padStart && padStart.moved < 10 && (performance.now() - padStart.t) < 320;
+  padStart = null;
+  if (wasTap){
+    if (!connected){ deniedFlash(); return; }
+    vibrate(10);
+    send({ t:'fire', d:1, auto:false });
+    setTimeout(()=> send({ t:'fire', d:0 }), 50);
+    els.padDot.classList.add('fire');
+    setTimeout(()=> els.padDot.classList.remove('fire'), 150);
+  }
+}
+els.pad.addEventListener('pointerup', padRelease);
+els.pad.addEventListener('pointercancel', (e)=>{
+  if (e.pointerId === padPointerId){ padPointerId = null; padStart = null; }
+});
+
+/* ---------- FIRE ---------- */
+function firePress(e){
+  if (e) e.preventDefault();
+  els.fireBtn.classList.add('pressed');
+  vibrate(10);
+  if (!connected){ deniedFlash(); return; }
+  if (st.phase === 'over'){
+    send({ t:'fire', d:1, auto:true });
+    setTimeout(()=> send({ t:'fire', d:0 }), 45);
+    return;
+  }
+  const auto = st.auto;
+  send({ t:'fire', d:1, auto });
+  if (!auto) setTimeout(()=> send({ t:'fire', d:0 }), 55);
+}
+function fireRelease(){
+  els.fireBtn.classList.remove('pressed');
+  if (connected) send({ t:'fire', d:0 });
+}
+els.fireBtn.addEventListener('pointerdown', (e)=>{
+  try{ els.fireBtn.setPointerCapture(e.pointerId); }catch(err){}
+  firePress(e);
+});
+els.fireBtn.addEventListener('pointerup', fireRelease);
+els.fireBtn.addEventListener('pointercancel', fireRelease);
+els.fireBtn.addEventListener('contextmenu', (e)=> e.preventDefault());
+
+function deniedFlash(){
+  els.fireBtn.classList.add('denied');
+  setTimeout(()=> els.fireBtn.classList.remove('denied'), 400);
+  vibrate([16, 40, 16]);
+  const prev = pillState;
+  setPill('error', '연결 안 됨');
+  clearTimeout(deniedTimer);
+  deniedTimer = setTimeout(()=>{
+    if (pillState.text === '연결 안 됨') setPill(prev.kind, prev.text);
+  }, 1000);
+}
+
+/* ---------- GYRO ---------- */
+function onOrientation(e){
+  if (e.beta === null || e.beta === undefined || e.gamma === null || e.gamma === undefined) return;
+  const g = st.gyro;
+  g.rawB = e.beta; g.rawG = e.gamma;
+  if (!g.gotData){
+    g.gotData = true;
+    els.gyroState.textContent = '자이로 활성 · 조준 중';
+    els.gyroHint.textContent = '폰을 기울여 조준 · 중심이 어긋나면 영점 맞추기';
+  }
+  if (!g.hasZero){ g.g0 = e.gamma; g.b0 = e.beta; g.hasZero = true; }
+  els.gyroRaw.textContent = 'β ' + Math.round(e.beta) + '°  γ ' + Math.round(e.gamma) + '°';
+  if (performance.now() < st.padPauseGyroUntil) return;
+  st.gyroTarget.x = clamp(0.5 + (e.gamma - g.g0) / GYRO_SPAN_X, 0, 1);
+  st.gyroTarget.y = clamp(0.5 - (e.beta - g.b0) / GYRO_SPAN_Y, 0, 1);
+}
+async function enableGyro(){
+  if (!('DeviceOrientationEvent' in window)){
+    gyroFail('이 브라우저는 자이로를 지원하지 않아요 — 트랙패드 사용');
+    return;
+  }
+  els.gyroBtn.disabled = true;
+  els.gyroBtn.textContent = '권한 요청 중…';
+  try{
+    if (typeof DeviceOrientationEvent.requestPermission === 'function'){
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== 'granted'){
+        gyroFail('권한이 거부됐어요 — 트랙패드로 조준하세요');
+        return;
+      }
+    }
+    window.addEventListener('deviceorientation', onOrientation, true);
+    const g = st.gyro;
+    g.enabled = true; g.gotData = false; g.hasZero = false;
+    st.gyroTarget.x = st.aim.x; st.gyroTarget.y = st.aim.y;
+    els.gyroBtn.disabled = false;
+    els.gyroBtn.textContent = '자이로 ON';
+    els.gyroBtn.classList.add('on');
+    els.gyroState.textContent = '자이로 켜짐 · 센서 확인 중…';
+    els.gyroHint.textContent = '폰을 벽면 쪽으로 들고 기다려 주세요';
+    clearTimeout(g.checkTimer);
+    g.checkTimer = setTimeout(()=>{
+      if (g.enabled && !g.gotData){
+        g.enabled = false;
+        window.removeEventListener('deviceorientation', onOrientation, true);
+        els.gyroState.textContent = '자이로 센서 없음';
+        els.gyroHint.textContent = '아래 트랙패드를 드래그해 조준하고 탭해서 발사하세요';
+        els.gyroBtn.textContent = '자이로 재시도';
+        els.gyroBtn.classList.remove('on');
+        els.gyroBtn.disabled = false;
+      }
+    }, 1800);
+  }catch(err){
+    gyroFail('권한 요청 실패 — 트랙패드로 조준하세요');
+  }
+}
+function gyroFail(msg){
+  els.gyroBtn.disabled = false;
+  els.gyroBtn.textContent = '자이로 켜기';
+  els.gyroBtn.classList.remove('on');
+  st.gyro.enabled = false;
+  els.gyroState.textContent = '자이로 꺼짐';
+  els.gyroHint.textContent = msg;
+}
+function recenter(){
+  const g = st.gyro;
+  if (!g.enabled){
+    st.aim.x = 0.5; st.aim.y = 0.5;
+    st.gyroTarget.x = 0.5; st.gyroTarget.y = 0.5;
+    updatePadDot();
+    send({ t:'aim', x:0.5, y:0.5 });
+    vibrate(12);
+    return;
+  }
+  if (g.rawB === null){ els.gyroHint.textContent = '센서 데이터를 기다리는 중…'; return; }
+  g.g0 = g.rawG; g.b0 = g.rawB; g.hasZero = true;
+  st.gyroTarget.x = 0.5; st.gyroTarget.y = 0.5;
+  st.aim.x = 0.5; st.aim.y = 0.5;
+  st.padPauseGyroUntil = 0;
+  updatePadDot();
+  send({ t:'aim', x:0.5, y:0.5 });
+  vibrate(18);
+  els.recenterBtn.textContent = '◎ 영점 완료!';
+  setTimeout(()=>{ els.recenterBtn.textContent = '◎ 영점 맞추기'; }, 700);
+}
+
+/* ---------- 60Hz aim loop ---------- */
+let lastAimSend = 0;
+function aimLoop(ts){
+  requestAnimationFrame(aimLoop);
+  if (st.gyro.enabled && st.gyro.gotData && ts >= st.padPauseGyroUntil){
+    st.aim.x += (st.gyroTarget.x - st.aim.x) * 0.35;
+    st.aim.y += (st.gyroTarget.y - st.aim.y) * 0.35;
+  }
+  updatePadDot();
+  if (connected && ts - lastAimSend >= 16.5){
+    lastAimSend = ts;
+    send({ t:'aim', x: Math.round(st.aim.x * 10000) / 10000, y: Math.round(st.aim.y * 10000) / 10000 });
+    sendCount++;
+    window.__GYRO.sent = sendCount;
+  }
+}
+
+/* ---------- buttons ---------- */
+els.joinBtn.addEventListener('click', joinFromInput);
+els.roomInput.addEventListener('input', ()=>{
+  els.roomInput.value = els.roomInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+});
+els.roomInput.addEventListener('keydown', (e)=>{ if (e.key === 'Enter'){ e.preventDefault(); joinFromInput(); } });
+els.changeRoomBtn.addEventListener('click', ()=>{
+  showRoomEntry(true);
+  els.roomInput.focus();
+});
+els.gyroBtn.addEventListener('click', enableGyro);
+els.recenterBtn.addEventListener('click', recenter);
+els.fireSeg.addEventListener('click', (e)=>{
+  const b = e.target.closest('button');
+  if (!b) return;
+  setAutoUI(b.dataset.auto === '1');
+  vibrate(8);
+});
+els.modeBtns.addEventListener('click', (e)=>{
+  const b = e.target.closest('button');
+  if (!b) return;
+  setModeUI(b.dataset.mode);
+  send({ t:'mode', mode:st.mode });
+  vibrate(10);
+});
+els.restartBtn.addEventListener('click', ()=>{
+  send({ t:'reset' });
+  vibrate(20);
+});
+els.soundBtn.addEventListener('click', ()=>{
+  st.soundOn = !st.soundOn;
+  els.soundBtn.textContent = st.soundOn ? '🔊 소리 ON' : '🔇 소리 OFF';
+  els.soundBtn.classList.toggle('on', st.soundOn);
+  send({ t:'sound', on:st.soundOn });
+  vibrate(8);
+});
+document.addEventListener('contextmenu', (e)=> e.preventDefault());
+document.addEventListener('gesturestart', (e)=> e.preventDefault());
+
+/* ---------- debug hook ---------- */
+window.__GYRO = {
+  get state(){
+    return {
+      room, connected, connecting, full, playerIdx:st.playerIdx, libState,
+      aim:{ x:+st.aim.x.toFixed(4), y:+st.aim.y.toFixed(4) },
+      gyroTarget:{ x:+st.gyroTarget.x.toFixed(4), y:+st.gyroTarget.y.toFixed(4) },
+      gyro:{ enabled:st.gyro.enabled, gotData:st.gyro.gotData, g0:st.gyro.g0, b0:st.gyro.b0, rawB:st.gyro.rawB, rawG:st.gyro.rawG },
+      auto:st.auto, soundOn:st.soundOn, mode:st.mode, phase:st.phase,
+      sent:sendCount, connOpen: !!(conn && conn.open), peerId: peer && peer.id || ''
+    };
+  }
+};
+
+/* ---------- boot ---------- */
+updateRoomUI();
+setModeUI('meteor');
+setAutoUI(true);
+updatePadDot();
+els.gyroBtn.disabled = false;
+requestAnimationFrame(aimLoop);
+if (room){
+  showRoomEntry(false);
+  startConnect();
+} else {
+  showRoomEntry(true);
+  setPill('connecting', '방 코드를 입력하세요');
+}
+})();
+</script>
+</body>
+</html>
