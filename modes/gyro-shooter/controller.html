@@ -75,6 +75,17 @@
   .btn-ghost:active{transform:scale(.97);background:rgba(var(--cyan-rgb),.12)}
   .gyro-raw{margin-left:auto;font:600 10.5px/1 var(--mono);color:var(--faint);letter-spacing:.03em;white-space:nowrap}
 
+  /* sensitivity slider */
+  .gyro-sens{display:flex;align-items:center;gap:7px;padding-top:1px}
+  .gyro-sens .sens-cap{flex:none;font:700 9.5px/1 var(--mono);letter-spacing:.06em;color:var(--faint)}
+  .gyro-sens input[type="range"]{flex:1;min-width:0;height:28px;margin:0;padding:0;background:transparent;-webkit-appearance:none;appearance:none;accent-color:var(--cyan);touch-action:pan-x;cursor:pointer}
+  .gyro-sens input[type="range"]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:linear-gradient(90deg,rgba(var(--cyan-rgb),.22),rgba(var(--cyan-rgb),.8));border:1px solid rgba(var(--cyan-rgb),.28)}
+  .gyro-sens input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#eafcff;border:2px solid var(--cyan);box-shadow:0 0 12px rgba(var(--cyan-rgb),.65)}
+  .gyro-sens input[type="range"]::-moz-range-track{height:6px;border-radius:99px;background:rgba(var(--cyan-rgb),.4)}
+  .gyro-sens input[type="range"]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#eafcff;border:2px solid var(--cyan);box-shadow:0 0 12px rgba(var(--cyan-rgb),.65)}
+  .gyro-sens input[type="range"]:focus-visible{outline:1.5px solid rgba(var(--cyan-rgb),.7);outline-offset:3px;border-radius:99px}
+  .gyro-sens output{flex:none;min-width:44px;text-align:right;font:800 12.5px/1 var(--mono);color:var(--cyan);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+
   /* aim pad */
   .pad-wrap{flex:none;position:relative}
   .pad{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;border:1.5px solid rgba(var(--cyan-rgb),.24);overflow:hidden;touch-action:none;cursor:crosshair;
@@ -168,6 +179,12 @@
       <button id="recenterBtn" class="btn-ghost" type="button">◎ 영점 맞추기</button>
       <span id="gyroRaw" class="gyro-raw">β ---  γ ---</span>
     </div>
+    <div class="gyro-sens">
+      <span class="sens-cap">느림</span>
+      <input id="sensRange" type="range" min="0.3" max="1.8" step="0.05" value="1" aria-label="자이로 감도">
+      <span class="sens-cap">빠름</span>
+      <output id="sensVal" for="sensRange">1.0×</output>
+    </div>
   </section>
 
   <section class="pad-wrap">
@@ -211,8 +228,17 @@
 
 const PEER_CDN = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
 const PEER_PREFIX = 'gyroshooter1-';
-const GYRO_SPAN_X = 64;  // degrees of gamma for full wall width
-const GYRO_SPAN_Y = 44;  // degrees of beta  for full wall height
+/* 자이로 튜닝 — 2026-12-27 "자이로 너무 예민해" 피드백
+   기존: ±32° 가로 / ±22° 세로(span 64°/44°)가 화면 끝 → 기본을 기존의 0.55× 감도로 낮춤
+   1.0× = ±58° / ±40° (span 116°/80°), 슬라이더 1.8×에서 기존 감도(±32.2° / ±22.2°) */
+const GYRO_SPAN_X = 116;  // degrees of gamma for full wall width at 1.0× (±58°)
+const GYRO_SPAN_Y = 80;   // degrees of beta  for full wall height at 1.0× (±40°)
+const GYRO_SENS_MIN = 0.3, GYRO_SENS_MAX = 1.8, GYRO_SENS_DEFAULT = 1.0;
+const GYRO_SENS_KEY = 'gyroShooter.sens.v1';
+const GYRO_DEAD_DEG = 0.22;      // 손떨림 데드존 (deg)
+const GYRO_DEAD_FEATHER = 4;     // 데드존 가장자리 완만한 램프(× 데드존) — 바로 밖은 35%만 추종
+const GYRO_FILTER = { minCutoff:1.8, beta:0.045, dCutoff:1.0 };  // One-Euro 적응형 저역통과 (Hz, 1/(deg/s), Hz)
+const AIM_TAU = 0.045;           // 조준선 추적 시간상수(초) — 프레임레이트 독립 (기존 0.35/frame ≈ 31ms)
 const PAD_PAUSE_MS = 1500;
 
 const $ = (id)=> document.getElementById(id);
@@ -222,6 +248,7 @@ const els = {
   roomLabel:$('roomLabel'), changeRoomBtn:$('changeRoomBtn'),
   statScore:$('statScore'), statMid:$('statMid'), statMidLabel:$('statMidLabel'), statCombo:$('statCombo'),
   gyroState:$('gyroState'), gyroHint:$('gyroHint'), gyroBtn:$('gyroBtn'), recenterBtn:$('recenterBtn'), gyroRaw:$('gyroRaw'),
+  sensRange:$('sensRange'), sensVal:$('sensVal'),
   pad:$('pad'), padDot:$('padDot'), padTag:$('padTag'),
   fireSeg:$('fireSeg'), modeBtns:$('modeBtns'), fireBtn:$('fireBtn'),
   restartBtn:$('restartBtn'), soundBtn:$('soundBtn')
@@ -234,7 +261,8 @@ let room = normRoom(new URLSearchParams(location.search).get('room'));
 const st = {
   aim:{ x:0.5, y:0.5 },
   gyroTarget:{ x:0.5, y:0.5 },
-  gyro:{ enabled:false, gotData:false, g0:0, b0:0, hasZero:false, rawB:null, rawG:null, checkTimer:0 },
+  sens: loadSens(),
+  gyro:{ enabled:false, gotData:false, g0:0, b0:0, hasZero:false, rawB:null, rawG:null, checkTimer:0, fx:null, fy:null, filtG:0, filtB:0 },
   padPauseGyroUntil:0,
   auto:true,
   soundOn:false,
@@ -536,21 +564,86 @@ function deniedFlash(){
   }, 1000);
 }
 
+/* ---------- sensitivity (localStorage) ---------- */
+function clampSens(v){ return clamp(Math.round(Math.round(v / 0.05) * 0.05 * 100) / 100, GYRO_SENS_MIN, GYRO_SENS_MAX); }
+function formatSens(v){ return v.toFixed(2).replace(/0$/, '') + '×'; }
+function loadSens(){
+  try{
+    const v = parseFloat(localStorage.getItem(GYRO_SENS_KEY));
+    if (Number.isFinite(v)) return clampSens(v);
+  }catch(e){}
+  return GYRO_SENS_DEFAULT;
+}
+function setSens(v, persist){
+  if (!Number.isFinite(v)) return;
+  st.sens = clampSens(v);
+  els.sensRange.value = String(st.sens);
+  els.sensVal.textContent = formatSens(st.sens);
+  els.sensRange.setAttribute('aria-valuetext', formatSens(st.sens));
+  if (persist){ try{ localStorage.setItem(GYRO_SENS_KEY, String(st.sens)); }catch(e){} }
+}
+
 /* ---------- GYRO ---------- */
+// One-Euro 필터: 느린 손떨림은 강하게(낮은 cutoff), 빠른 휘두름은 즉시(높은 cutoff) 추종
+function createOneEuro(minCutoff, beta, dCutoff){
+  let xPrev = null, xHat = 0, dxHat = 0, tPrev = 0;
+  const alphaFor = (cutoff, dt)=>{
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  };
+  return {
+    reset(){ xPrev = null; xHat = 0; dxHat = 0; tPrev = 0; },
+    filter(x, ts){
+      if (xPrev === null){ xPrev = x; xHat = x; dxHat = 0; tPrev = ts; return x; }
+      const dt = clamp((ts - tPrev) / 1000, 0.004, 0.1);
+      const dx = (x - xPrev) / dt;
+      dxHat += alphaFor(dCutoff, dt) * (dx - dxHat);
+      const cutoff = minCutoff + beta * Math.abs(dxHat);
+      xHat += alphaFor(cutoff, dt) * (x - xHat);
+      xPrev = x; tPrev = ts;
+      return xHat;
+    }
+  };
+}
+// 소프트 데드존: ±dz 안은 0, 가장자리 dz×FEATHER까지 35%→100%로 완만히 열림
+function softDeadzone(v, dz){
+  const a = Math.abs(v);
+  if (a <= dz) return 0;
+  const x = a - dz;
+  const k = Math.min(1, x / (dz * GYRO_DEAD_FEATHER));
+  const ramp = k * k * (3 - 2 * k);
+  return (v < 0 ? -1 : 1) * x * (0.35 + 0.65 * ramp);
+}
 function onOrientation(e){
   if (e.beta === null || e.beta === undefined || e.gamma === null || e.gamma === undefined) return;
-  const g = st.gyro;
+  const g = st.gyro, ts = performance.now();
   g.rawB = e.beta; g.rawG = e.gamma;
   if (!g.gotData){
     g.gotData = true;
     els.gyroState.textContent = '자이로 활성 · 조준 중';
     els.gyroHint.textContent = '폰을 기울여 조준 · 중심이 어긋나면 영점 맞추기';
   }
-  if (!g.hasZero){ g.g0 = e.gamma; g.b0 = e.beta; g.hasZero = true; }
+  if (!g.hasZero){
+    g.g0 = e.gamma; g.b0 = e.beta; g.hasZero = true;
+    if (g.fx) g.fx.reset();
+    if (g.fy) g.fy.reset();
+    g.filtG = 0; g.filtB = 0;
+  }
   els.gyroRaw.textContent = 'β ' + Math.round(e.beta) + '°  γ ' + Math.round(e.gamma) + '°';
-  if (performance.now() < st.padPauseGyroUntil) return;
-  st.gyroTarget.x = clamp(0.5 + (e.gamma - g.g0) / GYRO_SPAN_X, 0, 1);
-  st.gyroTarget.y = clamp(0.5 - (e.beta - g.b0) / GYRO_SPAN_Y, 0, 1);
+  if (ts < st.padPauseGyroUntil) return;
+  if (!g.fx){
+    g.fx = createOneEuro(GYRO_FILTER.minCutoff, GYRO_FILTER.beta, GYRO_FILTER.dCutoff);
+    g.fy = createOneEuro(GYRO_FILTER.minCutoff, GYRO_FILTER.beta, GYRO_FILTER.dCutoff);
+  }
+  g.filtG = g.fx.filter(e.gamma - g.g0, ts);
+  g.filtB = g.fy.filter(e.beta - g.b0, ts);
+  // 데드존 오프셋만큼 span을 보정해 "±(GYRO_SPAN/2)° = 화면 끝"이 정확히 되게 함
+  const spanX = GYRO_SPAN_X / st.sens - 2 * GYRO_DEAD_DEG;   // 1.0× = ±58°, 1.8× = ±32.2° (옛 기본값)
+  const spanY = GYRO_SPAN_Y / st.sens - 2 * GYRO_DEAD_DEG;   // 1.0× = ±40°, 1.8× = ±22.2° (옛 기본값)
+  const dx = softDeadzone(g.filtG, GYRO_DEAD_DEG);
+  const dy = softDeadzone(g.filtB, GYRO_DEAD_DEG);
+  st.gyroTarget.x = clamp(0.5 + dx / spanX, 0, 1);
+  st.gyroTarget.y = clamp(0.5 - dy / spanY, 0, 1);
 }
 async function enableGyro(){
   if (!('DeviceOrientationEvent' in window)){
@@ -570,6 +663,9 @@ async function enableGyro(){
     window.addEventListener('deviceorientation', onOrientation, true);
     const g = st.gyro;
     g.enabled = true; g.gotData = false; g.hasZero = false;
+    g.fx = createOneEuro(GYRO_FILTER.minCutoff, GYRO_FILTER.beta, GYRO_FILTER.dCutoff);
+    g.fy = createOneEuro(GYRO_FILTER.minCutoff, GYRO_FILTER.beta, GYRO_FILTER.dCutoff);
+    g.filtG = 0; g.filtB = 0;
     st.gyroTarget.x = st.aim.x; st.gyroTarget.y = st.aim.y;
     els.gyroBtn.disabled = false;
     els.gyroBtn.textContent = '자이로 ON';
@@ -612,6 +708,9 @@ function recenter(){
   }
   if (g.rawB === null){ els.gyroHint.textContent = '센서 데이터를 기다리는 중…'; return; }
   g.g0 = g.rawG; g.b0 = g.rawB; g.hasZero = true;
+  if (g.fx) g.fx.reset();
+  if (g.fy) g.fy.reset();
+  g.filtG = 0; g.filtB = 0;
   st.gyroTarget.x = 0.5; st.gyroTarget.y = 0.5;
   st.aim.x = 0.5; st.aim.y = 0.5;
   st.padPauseGyroUntil = 0;
@@ -623,12 +722,15 @@ function recenter(){
 }
 
 /* ---------- 60Hz aim loop ---------- */
-let lastAimSend = 0;
+let lastAimSend = 0, lastAimTs = 0;
 function aimLoop(ts){
   requestAnimationFrame(aimLoop);
+  const dt = lastAimTs ? clamp((ts - lastAimTs) / 1000, 0.001, 0.05) : 0.0167;
+  lastAimTs = ts;
   if (st.gyro.enabled && st.gyro.gotData && ts >= st.padPauseGyroUntil){
-    st.aim.x += (st.gyroTarget.x - st.aim.x) * 0.35;
-    st.aim.y += (st.gyroTarget.y - st.aim.y) * 0.35;
+    const a = 1 - Math.exp(-dt / AIM_TAU);
+    st.aim.x += (st.gyroTarget.x - st.aim.x) * a;
+    st.aim.y += (st.gyroTarget.y - st.aim.y) * a;
   }
   updatePadDot();
   if (connected && ts - lastAimSend >= 16.5){
@@ -651,6 +753,8 @@ els.changeRoomBtn.addEventListener('click', ()=>{
 });
 els.gyroBtn.addEventListener('click', enableGyro);
 els.recenterBtn.addEventListener('click', recenter);
+els.sensRange.addEventListener('input', ()=> setSens(parseFloat(els.sensRange.value), true));
+els.sensRange.addEventListener('change', ()=> setSens(parseFloat(els.sensRange.value), true));
 els.fireSeg.addEventListener('click', (e)=>{
   const b = e.target.closest('button');
   if (!b) return;
@@ -685,7 +789,11 @@ window.__GYRO = {
       room, connected, connecting, full, playerIdx:st.playerIdx, libState,
       aim:{ x:+st.aim.x.toFixed(4), y:+st.aim.y.toFixed(4) },
       gyroTarget:{ x:+st.gyroTarget.x.toFixed(4), y:+st.gyroTarget.y.toFixed(4) },
-      gyro:{ enabled:st.gyro.enabled, gotData:st.gyro.gotData, g0:st.gyro.g0, b0:st.gyro.b0, rawB:st.gyro.rawB, rawG:st.gyro.rawG },
+      sens: st.sens,
+      sensLimits:{ min:GYRO_SENS_MIN, max:GYRO_SENS_MAX, def:GYRO_SENS_DEFAULT },
+      gyroSpan:{ x:+(GYRO_SPAN_X / st.sens).toFixed(2), y:+(GYRO_SPAN_Y / st.sens).toFixed(2) },
+      gyroBase:{ x:GYRO_SPAN_X, y:GYRO_SPAN_Y, deadDeg:GYRO_DEAD_DEG, aimTau:AIM_TAU },
+      gyro:{ enabled:st.gyro.enabled, gotData:st.gyro.gotData, g0:st.gyro.g0, b0:st.gyro.b0, rawB:st.gyro.rawB, rawG:st.gyro.rawG, filtG:+st.gyro.filtG.toFixed(3), filtB:+st.gyro.filtB.toFixed(3) },
       auto:st.auto, soundOn:st.soundOn, mode:st.mode, phase:st.phase,
       sent:sendCount, connOpen: !!(conn && conn.open), peerId: peer && peer.id || ''
     };
@@ -694,6 +802,7 @@ window.__GYRO = {
 
 /* ---------- boot ---------- */
 updateRoomUI();
+setSens(st.sens, false);
 setModeUI('meteor');
 setAutoUI(true);
 updatePadDot();
