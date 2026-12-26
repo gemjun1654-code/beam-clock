@@ -1153,13 +1153,18 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const list = Array.isArray(data.keys) ? data.keys : [];
-      for (const item of list) {
-        const seq = Number(item && item.seq) || 0;
-        if (keySeq !== null && seq <= keySeq) continue;
-        dispatchBeamKey(item && item.key);
-        if (seq > (keySeq === null ? 0 : keySeq)) keySeq = seq;
+      if (keySeq === null) {
+        // first poll: only sync to the current seq — never replay keys queued before this page loaded
+        keySeq = typeof data.seq === 'number' ? data.seq : 0;
+      } else {
+        for (const item of list) {
+          const seq = Number(item && item.seq) || 0;
+          if (seq <= keySeq) continue;
+          dispatchBeamKey(item && item.key);
+          if (seq > keySeq) keySeq = seq;
+        }
+        if (typeof data.seq === 'number' && data.seq > keySeq) keySeq = data.seq;
       }
-      if (typeof data.seq === 'number' && (keySeq === null || data.seq > keySeq)) keySeq = data.seq;
       keyPollDelay = KEY_POLL_OK_MS;
     } catch (e) {
       keyPollDelay = Math.min(KEY_POLL_MAX_MS, keyPollDelay * 2); // auto backoff when 8765 is unreachable
