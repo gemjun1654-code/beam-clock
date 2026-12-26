@@ -1077,6 +1077,97 @@
     }
   });
 
+  // ---- v1.5.0 Key bridge: phone /remote [🎮 모드 조작 패드] -> POST /api/key -> poll -> KeyboardEvent ----
+  // The engine (GitHub Pages) and every mode iframe share the same origin, so we can
+  // dispatch real KeyboardEvents straight into iframe.contentWindow (or window on the clock).
+  const BEAM_KEYS = {
+    ArrowLeft:  { key: 'ArrowLeft',  code: 'ArrowLeft',  keyCode: 37 },
+    ArrowUp:    { key: 'ArrowUp',    code: 'ArrowUp',    keyCode: 38 },
+    ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+    ArrowDown:  { key: 'ArrowDown',  code: 'ArrowDown',  keyCode: 40 },
+    Enter:      { key: 'Enter',      code: 'Enter',      keyCode: 13 },
+    Space:      { key: ' ',          code: 'Space',      keyCode: 32 },
+    Escape:     { key: 'Escape',     code: 'Escape',     keyCode: 27 },
+    KeyM:       { key: 'm',          code: 'KeyM',       keyCode: 77 },
+    KeyR:       { key: 'r',          code: 'KeyR',       keyCode: 82 },
+    KeyP:       { key: 'p',          code: 'KeyP',       keyCode: 80 },
+    Digit1:     { key: '1',          code: 'Digit1',     keyCode: 49 },
+    Digit2:     { key: '2',          code: 'Digit2',     keyCode: 50 },
+    Digit3:     { key: '3',          code: 'Digit3',     keyCode: 51 },
+    Digit4:     { key: '4',          code: 'Digit4',     keyCode: 52 },
+    Digit5:     { key: '5',          code: 'Digit5',     keyCode: 53 }
+  };
+  const KEY_POLL_OK_MS = 300;
+  const KEY_POLL_MAX_MS = 5000;
+  let keySeq = null;
+  let keyPollDelay = KEY_POLL_OK_MS;
+  let keyPollTimer = null;
+
+  function keyTarget() {
+    if (canvasLayer.classList.contains('active')) {
+      const fr = canvasLayer.querySelector('iframe.canvas-frame');
+      if (fr) {
+        try {
+          if (fr.contentWindow && fr.contentDocument) return fr.contentWindow; // same-origin iframe only
+        } catch (e) {}
+      }
+    }
+    return window;
+  }
+
+  function makeKeyEvent(type, m) {
+    const ev = new KeyboardEvent(type, {
+      key: m.key, code: m.code, keyCode: m.keyCode, which: m.keyCode,
+      bubbles: true, cancelable: true, composed: true, view: window
+    });
+    try {
+      if (!ev.keyCode) Object.defineProperty(ev, 'keyCode', { get: () => m.keyCode });
+      if (!ev.which) Object.defineProperty(ev, 'which', { get: () => m.keyCode });
+    } catch (e) {}
+    return ev;
+  }
+
+  function dispatchBeamKey(code) {
+    const m = BEAM_KEYS[code];
+    if (!m) return false;
+    try {
+      const target = keyTarget();
+      target.dispatchEvent(makeKeyEvent('keydown', m));
+      setTimeout(() => {
+        try { target.dispatchEvent(makeKeyEvent('keyup', m)); } catch (e) {}
+      }, 45);
+    } catch (e) {}
+    return true;
+  }
+
+  async function pollKeys() {
+    let hidden = false;
+    try { hidden = document.visibilityState === 'hidden'; } catch (e) {}
+    if (hidden) {
+      keyPollTimer = setTimeout(pollKeys, 1000);
+      return;
+    }
+    try {
+      const url = 'http://127.0.0.1:8765/api/key/poll' + (keySeq === null ? '' : '?after=' + keySeq);
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const list = Array.isArray(data.keys) ? data.keys : [];
+      for (const item of list) {
+        const seq = Number(item && item.seq) || 0;
+        if (keySeq !== null && seq <= keySeq) continue;
+        dispatchBeamKey(item && item.key);
+        if (seq > (keySeq === null ? 0 : keySeq)) keySeq = seq;
+      }
+      if (typeof data.seq === 'number' && (keySeq === null || data.seq > keySeq)) keySeq = data.seq;
+      keyPollDelay = KEY_POLL_OK_MS;
+    } catch (e) {
+      keyPollDelay = Math.min(KEY_POLL_MAX_MS, keyPollDelay * 2); // auto backoff when 8765 is unreachable
+    }
+    keyPollTimer = setTimeout(pollKeys, keyPollDelay);
+  }
+  pollKeys();
+
   window.addEventListener('resize', resize);
   applyTheme();
   resize();
